@@ -60,3 +60,68 @@ def test_get_llm_provider_default():
     provider = get_llm_provider()
     assert provider.name == "demo"
     assert provider.is_demo is True
+
+
+def test_demo_provider_telemetry_and_vendor_aggregation():
+    provider = DemoLLMProvider()
+    tel_resp = asyncio.run(
+        provider.generate_sql_preview("Find core routers with temperature > 65C and packet loss > 0.05")
+    )
+    assert tel_resp.intent_status == "ready"
+    assert "telemetry_readings" in tel_resp.sql.lower()
+    assert "temperature_c > 65" in tel_resp.sql.lower()
+    assert "packet_loss_percent > 0.05" in tel_resp.sql.lower()
+
+    vendor_resp = asyncio.run(provider.generate_sql_preview("Count switches grouped by vendor"))
+    assert vendor_resp.intent_status == "ready"
+    assert "group by devices.vendor" in vendor_resp.sql.lower()
+    assert "switch" in vendor_resp.sql.lower()
+
+
+def test_demo_provider_multi_turn_context_preserved():
+    provider = DemoLLMProvider()
+    history = [
+        {"role": "user", "content": "Show active devices in the North region."},
+        {"role": "assistant", "content": "Querying active devices in North region."},
+    ]
+    resp = asyncio.run(provider.generate_sql_preview("Now group those by device type.", history=history))
+    assert resp.intent_status == "ready"
+    sql_l = resp.sql.lower()
+    assert "north" in sql_l
+    assert "active" in sql_l
+    assert "group by" in sql_l
+    assert "device_type" in sql_l
+
+
+def test_demo_provider_unknown_out_of_domain_returns_unsupported():
+    provider = DemoLLMProvider()
+    resp = asyncio.run(provider.generate_sql_preview("Show me the weather forecast in Tokyo"))
+    assert resp.intent_status == "unsupported"
+    assert resp.sql is None
+
+
+def test_demo_provider_cartesian_join_triggers_ast_block():
+    from app.core.sql_validator import validate_and_sanitize_sql
+
+    provider = DemoLLMProvider()
+    resp = asyncio.run(provider.generate_sql_preview("SELECT * FROM devices, sites"))
+    assert resp.intent_status == "ready"
+    val = validate_and_sanitize_sql(resp.sql)
+    assert val.is_valid is False
+    assert any("cartesian" in v.lower() for v in val.violations)
+
+
+def test_demo_provider_fleet_replica_schema_context_uses_fleet_rules():
+    provider = DemoLLMProvider()
+    replica_schema = {
+        "table_names": ["alembic_version", "devices", "sites", "service_events", "telemetry_readings"],
+        "tables": [{"table_name": "alembic_version", "columns": [{"name": "version_num"}]}],
+    }
+    clarify = asyncio.run(provider.generate_sql_preview("Show all high-risk devices", schema_context=replica_schema))
+    assert clarify.intent_status == "clarification_needed"
+
+    region_q = asyncio.run(
+        provider.generate_sql_preview("How many active devices are in each region?", schema_context=replica_schema)
+    )
+    assert region_q.intent_status == "ready"
+    assert "sites.region" in region_q.sql.lower()

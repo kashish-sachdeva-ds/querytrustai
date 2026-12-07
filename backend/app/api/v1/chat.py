@@ -23,7 +23,7 @@ from app.schemas.chat import ChatSessionCreate, ChatSessionSummary, ChatMessageR
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
-
+# new session  + duplicate prevention.
 @router.post("/sessions", response_model=ChatSessionSummary, status_code=status.HTTP_201_CREATED)
 def create_session(
     payload: ChatSessionCreate,
@@ -32,6 +32,7 @@ def create_session(
     db: Session = Depends(get_db),
 ):
     """Creates a new conversation session for the current user."""
+    # [FLOW 6.1] Idempotency-Key + unique DB constraint prevent duplicate sessions on double-clicks/retries
     existing = (
         db.query(ChatSession)
         .filter(ChatSession.user_id == current_user.id, ChatSession.request_key == idempotency_key)
@@ -112,7 +113,7 @@ def list_sessions(
         for r in results
     ]
 
-
+# session messages fetch + Owner check
 @router.get("/sessions/{session_id}/messages", response_model=List[ChatMessageResponse])
 def get_session_messages(
     session_id: uuid.UUID,
@@ -187,6 +188,7 @@ async def chat_stream(
     db: Session = Depends(get_db),
 ):
     """Server-Sent Events (SSE) streaming endpoint emitting real-time pipeline stages."""
+    # [FLOW 6.2] Streams live stages (parsing_intent -> generating_sql -> validating_sqlglot_ast -> complete) via SSE
     async def event_generator():
         try:
             # Stage 1: parsing_intent

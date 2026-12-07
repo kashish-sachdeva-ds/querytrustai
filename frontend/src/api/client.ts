@@ -338,7 +338,7 @@ export function setStoredToken(token: string): void {
   try {
     sessionStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(TOKEN_KEY)
-  } catch {}
+  } catch { }
 }
 
 export function clearStoredToken(): void {
@@ -346,7 +346,7 @@ export function clearStoredToken(): void {
   try {
     sessionStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(TOKEN_KEY)
-  } catch {}
+  } catch { }
 }
 
 async function authFetch(
@@ -384,7 +384,7 @@ async function authFetch(
           window.dispatchEvent(new CustomEvent('querytrust:auth-unauthorized'))
         }
       }
-    } catch {}
+    } catch { }
   }
 
   return response
@@ -741,6 +741,7 @@ export async function reviewAdminAccessRequest(
   return res.json()
 }
 
+// Stage A preview call
 export async function previewQuery(question: string, sessionId?: string | null): Promise<PreviewResponse> {
   const cleanQuestion = requireText(question, 'Question', 2, 1000)
   if (sessionId) requireUuid(sessionId, 'Chat session ID')
@@ -769,6 +770,7 @@ export async function fetchChatSessions(): Promise<ChatSessionSummary[]> {
   return res.json()
 }
 
+// Session create call
 export async function createChatSession(title?: string, idempotencyKey: string = crypto.randomUUID()): Promise<ChatSessionSummary> {
   const cleanTitle = requireText(title || 'New Conversation', 'Session title', 1, 255)
   return singleFlight(`chat-create:${idempotencyKey}`, async () => {
@@ -800,6 +802,7 @@ export async function deleteChatSession(sessionId: string): Promise<void> {
   })
 }
 
+// Stage B execute call
 export async function executeSavedQuery(queryRunId: string): Promise<ExecuteResponse> {
   requireUuid(queryRunId, 'Query preview ID')
   return singleFlight(`query-execute:${queryRunId}`, async () => {

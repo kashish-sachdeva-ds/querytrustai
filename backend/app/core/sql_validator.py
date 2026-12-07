@@ -5,7 +5,7 @@ Enforces:
 1. PostgreSQL dialect AST parsing.
 2. Exactly one statement.
 3. Pure read-only SELECT structure across root, CTEs, and subqueries.
-4. Table allowlist enforcement (devices, sites, service_events only).
+4. Table allowlist enforcement (devices, sites, service_events, telemetry_readings).
 5. Schema restriction (blocks pg_catalog, information_schema, etc.).
 6. Rejection of DDL, DML, transaction control, COPY, and SELECT INTO.
 7. Rejection of dangerous PostgreSQL functions (pg_sleep, file access, admin commands).
@@ -147,6 +147,7 @@ def validate_and_sanitize_sql(
     target_allowed = set(t.lower() for t in allowed_tables) if allowed_tables else ALLOWED_TABLES
 
     # 1. Parse using SQLGlot in PostgreSQL dialect
+    # [FLOW 3.1 — GATE 1A: Syntax Check] Parse into PostgreSQL AST; any syntax/parse error fails closed immediately.
     try:
         statements = sqlglot.parse(sql_query.strip(), read="postgres")
     except Exception as e:
@@ -157,6 +158,7 @@ def validate_and_sanitize_sql(
         )
 
     # 2. Require exactly one statement
+    # [FLOW 3.1 — GATE 1B: Single Statement] Rejects stacked injections like 'SELECT * FROM devices; DROP TABLE sites;'
     if len(statements) != 1:
         return SQLValidationResult(
             is_valid=False,
@@ -173,6 +175,7 @@ def validate_and_sanitize_sql(
         )
 
     # 3. Root statement must be a Select or Union expression
+    # [FLOW 3.2 — GATE 2A: SELECT-Only Root] Only SELECT or UNION allowed at root; DDL/DML roots fail immediately.
     if not isinstance(root, (exp.Select, exp.Union)):
         return SQLValidationResult(
             is_valid=False,
@@ -185,6 +188,7 @@ def validate_and_sanitize_sql(
     tables_found: Set[str] = set()
 
     # Collect CTE aliases defined in the query and block malicious shadowing of protected tables
+    # [FLOW 3.3 — GATE 3A: Anti-CTE Shadowing] Prevents attacks like 'WITH users AS (SELECT 1) SELECT * FROM public.users'
     cte_aliases: Set[str] = set()
     for cte in root.find_all(exp.CTE):
         cte_name = cte.alias_or_name.lower() if cte.alias_or_name else ""
@@ -196,8 +200,9 @@ def validate_and_sanitize_sql(
             cte_aliases.add(cte_name)
 
     # 4. AST deep inspection: forbid prohibited commands, side-effects, schemas, functions
+    # [FLOW 3.4 — Deep AST Walk] Walks every nested subquery, CTE, function, schema dot-ref, and table node.
     for node in root.walk():
-        # Check prohibited statements/commands
+        # Check prohibited statements/commands (GATE 2B: blocks nested INSERT/UPDATE/DELETE/DROP/GRANT/etc.)
         if isinstance(node, PROHIBITED_COMMANDS):
             violations.append(f"Prohibited SQL operation '{type(node).__name__}' found in query AST.")
 
@@ -212,12 +217,14 @@ def validate_and_sanitize_sql(
                 violations.append(f"Prohibited non-SELECT operation inside CTE '{node.alias_or_name}'.")
 
         # Check schema references on Dot expressions (e.g. pg_catalog.pg_sleep, information_schema.columns)
+        # [FLOW 3.5 — GATE 4A: Schema Isolation on Dot Expressions] Blocks system catalog dot-access.
         if isinstance(node, exp.Dot):
             left_part = str(node.this).strip('"\'').lower()
             if left_part in DISALLOWED_SCHEMAS:
                 violations.append(f"Access to prohibited schema '{left_part}' is blocked.")
 
         # Check function calls (including schema-qualified functions)
+        # [FLOW 3.6 — GATE 5: Dangerous Function Ban] Strips schema prefix via split('.')[-1] so pg_catalog.pg_sleep is also caught.
         if isinstance(node, (exp.Anonymous, exp.Func)):
             func_name = ""
             if isinstance(node, exp.Anonymous):
@@ -229,7 +236,18 @@ def validate_and_sanitize_sql(
             if bare_name in DANGEROUS_FUNCTIONS or func_name in DANGEROUS_FUNCTIONS:
                 violations.append(f"Call to prohibited function '{bare_name}' is blocked.")
 
+        # Check joins: block unbounded Cartesian joins (CROSS JOIN or comma-separated FROM without ON/USING)
+        if isinstance(node, exp.Join):
+            join_kind = (node.kind or "").upper()
+            has_on = node.args.get("on") is not None
+            has_using = node.args.get("using") is not None
+            if join_kind == "CROSS" or (not has_on and not has_using):
+                violations.append(
+                    "Unbounded Cartesian or CROSS JOIN without an explicit ON/USING condition is blocked."
+                )
+
         # Check table references
+        # [FLOW 3.7 — GATE 3B & 4B: Table Allowlist & Schema Check] Rejects non-public schemas and unapproved tables (e.g., users).
         if isinstance(node, exp.Table):
             table_name = node.name.lower() if node.name else ""
             db_schema = node.db.lower() if node.db else ""
@@ -262,6 +280,7 @@ def validate_and_sanitize_sql(
         )
 
     # 5. Row limit enforcement / clamping
+    # [FLOW 3.8 — GATE 6: Row Limit Clamping] Injects LIMIT 200 if missing/invalid, and caps anything > 500 to prevent runaway queries.
     sanitized_ast = root.copy()
     limit_clause = sanitized_ast.args.get("limit")
 

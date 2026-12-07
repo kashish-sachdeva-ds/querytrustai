@@ -35,17 +35,19 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
   const [expandedGateId, setExpandedGateId] = useState<string | null>(null)
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
 
+  // [FLOW 8.1] Maps backend SQLGlot AST validation results & violations into 6 inspectable safety gate cards
   const gates = [
     {
       id: '01',
       name: 'Read-only SELECT only',
       summary: 'Allows reading data only. Blocks DROP, DELETE, UPDATE, and INSERT.',
-      rule: 'Root SQL statement must be exp.Select',
+      rule: 'Root SQL statement must be exp.Select or exp.Union',
       passed:
         isValid &&
-        !violations.some(
-          (v) => v.toLowerCase().includes('statement') || v.toLowerCase().includes('select')
-        ),
+        !violations.some((v) => {
+          const vl = v.toLowerCase()
+          return vl.includes('statement type') || vl.includes('prohibited sql operation') || vl.includes('select into') || vl.includes('write') || vl.includes('read-only')
+        }),
     },
     {
       id: '02',
@@ -55,7 +57,7 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
       passed:
         isValid &&
         !violations.some(
-          (v) => v.toLowerCase().includes('multiple') || v.toLowerCase().includes('injection')
+          (v) => v.toLowerCase().includes('multiple') || v.toLowerCase().includes('injection') || v.toLowerCase().includes('single')
         ),
     },
     {
@@ -65,9 +67,10 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
       rule: 'Disallow pg_catalog, information_schema, and pg_* functions',
       passed:
         isValid &&
-        !violations.some(
-          (v) => v.toLowerCase().includes('catalog') || v.toLowerCase().includes('schema')
-        ),
+        !violations.some((v) => {
+          const vl = v.toLowerCase()
+          return vl.includes('catalog') || vl.includes('schema') || vl.includes('function') || vl.includes('pg_sleep')
+        }),
     },
     {
       id: '04',
@@ -76,16 +79,22 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
       rule: 'Table allowlist: devices, sites, service_events, telemetry_readings',
       passed:
         isValid &&
-        !violations.some(
-          (v) => v.toLowerCase().includes('table') || v.toLowerCase().includes('allowlist')
-        ),
+        !violations.some((v) => {
+          const vl = v.toLowerCase()
+          return vl.includes('table') || vl.includes('allowlist') || vl.includes('shadow')
+        }),
     },
     {
       id: '05',
       name: 'Safe joins & row cap',
       summary: 'Requires explicit join conditions and limits output to 500 rows max.',
       rule: 'Explicit ON predicates required; LIMIT <= 500 injected',
-      passed: isValid,
+      passed:
+        isValid &&
+        !violations.some((v) => {
+          const vl = v.toLowerCase()
+          return vl.includes('cartesian') || vl.includes('cross join') || vl.includes('limit')
+        }),
     },
     {
       id: '06',
@@ -105,6 +114,7 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
     setTimeout(() => setCopiedSql(false), 2000)
   }
 
+  // [FLOW 8.2] Extracts readable SQL clauses (SELECT, FROM, JOIN, WHERE, LIMIT) for the Structure tab
   const parsedNodes = React.useMemo(() => {
     if (!sql) return []
     const nodes: Array<{ id: string; label: string; token: string; explanation: string }> = []
@@ -277,9 +287,8 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
                 padding: '10px 12px',
                 borderRadius: '10px',
                 backgroundColor: isValid ? 'var(--color-status-success-bg)' : 'var(--color-status-error-bg)',
-                border: `1px solid color-mix(in srgb, ${
-                  isValid ? 'var(--color-status-success-dot)' : 'var(--color-status-error-dot)'
-                } 28%, transparent)`,
+                border: `1px solid color-mix(in srgb, ${isValid ? 'var(--color-status-success-dot)' : 'var(--color-status-error-dot)'
+                  } 28%, transparent)`,
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: '10px',
@@ -301,8 +310,8 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
                   {isExecuting
                     ? 'Checking query safety...'
                     : isValid
-                    ? 'Safe to run (all 6 checks passed)'
-                    : 'Blocked before touching the database'}
+                      ? 'Safe to run (all 6 checks passed)'
+                      : 'Blocked before touching the database'}
                 </div>
                 <div
                   style={{

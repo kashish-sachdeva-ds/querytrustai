@@ -32,6 +32,7 @@ export const VirtualizedResultsGrid: React.FC<VirtualizedResultsGridProps> = ({
   const rows = useMemo(() => result?.rows || [], [result?.rows])
 
   // Guess column data type
+  // [FLOW 9.1] Infers SQL column type badges (INT4, NUMERIC, TIMESTAMPTZ, BOOL, VARCHAR) from returned rows
   const columnTypes = useMemo(() => {
     const types: Record<string, string> = {}
     if (rows.length === 0) return types
@@ -68,7 +69,7 @@ export const VirtualizedResultsGrid: React.FC<VirtualizedResultsGridProps> = ({
     })
   }, [rows, sortCol, sortDir])
 
-  if (!result || !result.rows || result.rows.length === 0) {
+  if (!result) {
     return (
       <div
         style={{
@@ -89,7 +90,7 @@ export const VirtualizedResultsGrid: React.FC<VirtualizedResultsGridProps> = ({
         <span>
           {isExecuting
             ? 'Executing read-only query against PostgreSQL...'
-            : 'SQL preview validated. Execute the query or choose a preset above to inspect matching rows.'}
+            : 'SQL preview validated. Execute the query to inspect matching rows.'}
         </span>
         {onRunPreviewedQuery && !isExecuting && (
           <button
@@ -113,6 +114,37 @@ export const VirtualizedResultsGrid: React.FC<VirtualizedResultsGridProps> = ({
     )
   }
 
+  if (!result.rows || result.rows.length === 0) {
+    return (
+      <div
+        style={{
+          padding: '2.25rem 1.5rem',
+          textAlign: 'center',
+          backgroundColor: 'var(--color-surface)',
+          border: '1px solid var(--color-border-subtle)',
+          borderRadius: 'var(--radius-container)',
+          color: 'var(--color-text-secondary)',
+          fontSize: '13px',
+          fontFamily: 'var(--font-sans)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '8px',
+        }}
+      >
+        <span style={{ fontWeight: 600, color: 'var(--color-text-primary)', fontSize: '14px' }}>
+          0 matching rows returned
+        </span>
+        <span>
+          {result.result_summary || 'No records matched the specified query filters.'}
+        </span>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--color-text-muted)' }}>
+          Executed in {result.execution_duration_ms ?? executionLatencyMs} ms via qt_ai_readonly
+        </span>
+      </div>
+    )
+  }
+
   const toggleSort = (col: string) => {
     if (sortCol === col) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
@@ -129,6 +161,7 @@ export const VirtualizedResultsGrid: React.FC<VirtualizedResultsGridProps> = ({
     setTimeout(() => setCopiedCell(null), 1400)
   }
 
+  // [FLOW 9.2] Exports strictly the bounded, already-executed result set (max 200-500 rows) as CSV or JSON
   const exportCsv = () => {
     const csvContent = [
       columns.join(','),
@@ -427,36 +460,81 @@ export const VirtualizedResultsGrid: React.FC<VirtualizedResultsGridProps> = ({
             </tbody>
           </table>
         ) : (
-          <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink-primary)' }}>
-              Top Row Metric Aggregation
-            </div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-                gap: '8px',
-              }}
-            >
-              {columns.slice(0, 6).map((col) => (
-                <div
-                  key={col}
-                  style={{
-                    backgroundColor: 'var(--bg-surface-2)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '5px',
-                    padding: '8px 10px',
-                  }}
-                >
-                  <div style={{ fontSize: '10px', fontFamily: 'var(--font-mono)', color: 'var(--ink-muted)' }}>
-                    {col}
+          <div style={{ padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            {(() => {
+              const xCol =
+                result.chart_recommendation?.x_axis ||
+                columns.find((c) => typeof rows[0]?.[c] === 'string') ||
+                columns[0]
+              const yCol =
+                result.chart_recommendation?.y_axis ||
+                columns.find((c) => typeof rows[0]?.[c] === 'number' && !c.endsWith('id'))
+
+              if (rows.length > 1 && xCol && yCol && typeof rows[0]?.[yCol] === 'number') {
+                const maxVal = Math.max(...rows.map((r) => Number(r[yCol]) || 0), 1)
+                return (
+                  <>
+                    <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--color-text-primary)' }}>
+                      {result.chart_recommendation?.title || `${yCol} by ${xCol}`}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {rows.slice(0, 15).map((r, idx) => {
+                        const label = String(r[xCol] ?? '—')
+                        const val = Number(r[yCol]) || 0
+                        const pct = Math.max(2, Math.round((val / maxVal) * 100))
+                        return (
+                          <div key={idx} style={{ display: 'grid', gridTemplateColumns: '180px 1fr 72px', alignItems: 'center', gap: '10px' }}>
+                            <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={label}>
+                              {label}
+                            </span>
+                            <div style={{ height: '10px', borderRadius: '9999px', backgroundColor: 'var(--color-raised)', border: '1px solid var(--color-border-subtle)', overflow: 'hidden' }}>
+                              <div style={{ width: `${pct}%`, height: '100%', backgroundColor: 'var(--color-accent)', borderRadius: '9999px' }} />
+                            </div>
+                            <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--color-text-primary)', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                              {val.toLocaleString()}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </>
+                )
+              }
+
+              return (
+                <>
+                  <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--color-text-primary)' }}>
+                    {rows.length === 1 ? 'Query Result Metric' : 'Top Row Summary'}
                   </div>
-                  <div style={{ fontSize: '14px', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--ink-primary)' }}>
-                    {String(rows[0]?.[col] ?? '—')}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
+                      gap: '8px',
+                    }}
+                  >
+                    {columns.slice(0, 8).map((col) => (
+                      <div
+                        key={col}
+                        style={{
+                          backgroundColor: 'var(--color-raised)',
+                          border: '1px solid var(--color-border-subtle)',
+                          borderRadius: '8px',
+                          padding: '10px 12px',
+                        }}
+                      >
+                        <div style={{ fontSize: '10.5px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)', marginBottom: '4px' }}>
+                          {col}
+                        </div>
+                        <div style={{ fontSize: '15px', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                          {String(rows[0]?.[col] ?? '—')}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                </div>
-              ))}
-            </div>
+                </>
+              )
+            })()}
           </div>
         )}
       </div>

@@ -11,9 +11,11 @@ Defines:
 
 from typing import Dict, List, Any
 
-# Explicit table allowlist for analytics queries
-ALLOWED_TABLES = {"devices", "sites", "service_events"}
+# [FLOW 1.1] Default allowlist: only these 4 operational tables can be queried in sandbox mode.
+# Internal tables like 'users', 'query_runs', and 'data_sources' are excluded here.
+ALLOWED_TABLES = {"devices", "sites", "service_events", "telemetry_readings"}
 
+# [FLOW 1.2] Central business dictionary sent to the LLM so it uses exact definitions instead of guessing.
 SEMANTIC_CATALOG: Dict[str, Any] = {
     "tables": {
         "devices": {
@@ -47,12 +49,25 @@ SEMANTIC_CATALOG: Dict[str, Any] = {
             "columns": {
                 "id": "Integer primary key",
                 "device_id": "Foreign key reference to devices.id",
-                "event_type": "Category: Firmware Upgrade, Interface Flapping, Configuration Drift, Hardware Fault",
-                "severity": "Incident severity: Critical, High, Medium, Low",
-                "status": "Event status: Open, In Progress, Pending Review, Resolved, Closed, Cancelled",
+                "event_type": "Category: Firmware Upgrade, Interface Flapping, Power Supply Alert, Configuration Drift, Overheating Warning, Hardware Fault, Port Security Violation, BGP Flap",
+                "severity": "Incident severity: critical, high, medium, low (match case-insensitively)",
+                "status": "Event status: open, in_progress, resolved, closed, cancelled (match case-insensitively)",
                 "opened_at": "Timestamp when the event occurred/was opened",
                 "closed_at": "Timestamp when the event was resolved/closed (or NULL if ongoing)",
                 "description": "Free text summary describing the event details",
+            },
+        },
+        "telemetry_readings": {
+            "description": "Time-series hardware health and network performance telemetry per device",
+            "columns": {
+                "id": "Integer primary key",
+                "device_id": "Foreign key reference to devices.id",
+                "recorded_at": "Timestamp when the telemetry sample was recorded",
+                "cpu_percent": "CPU utilization percentage (0-100)",
+                "memory_percent": "Memory utilization percentage (0-100)",
+                "temperature_c": "Chassis temperature in degrees Celsius",
+                "packet_loss_percent": "Observed packet drop/loss percentage",
+                "latency_ms": "Round-trip network latency in milliseconds",
             },
         },
     },
@@ -73,7 +88,16 @@ SEMANTIC_CATALOG: Dict[str, Any] = {
             "type": "many_to_one",
             "description": "Join service_events.device_id = devices.id to associate incidents with specific devices",
         },
+        {
+            "from_table": "telemetry_readings",
+            "from_column": "device_id",
+            "to_table": "devices",
+            "to_column": "id",
+            "type": "many_to_one",
+            "description": "Join telemetry_readings.device_id = devices.id to inspect CPU, memory, temperature, packet loss, and latency per device",
+        },
     ],
+    # [FLOW 1.3] Governed metric formulas normalize messy casing/whitespace (e.g., 'ACTIVE' vs 'active')
     "business_metrics": {
         "device_count": "COUNT(DISTINCT devices.id)",
         "active_device": "LOWER(TRIM(devices.status)) = 'active'",
@@ -81,6 +105,7 @@ SEMANTIC_CATALOG: Dict[str, Any] = {
         "warranty_expiring_in_days": "warranty_expiry >= '2026-10-14' AND warranty_expiry <= '2026-10-14'::date + INTERVAL '{N} days'",
         "reference_date": "2026-10-14",
     },
+    # [FLOW 1.4] Ambiguity guard: vague words force clarification options instead of speculative SQL
     "ambiguity_rules": {
         "high_risk": {
             "status": "clarification_needed",
@@ -91,6 +116,7 @@ SEMANTIC_CATALOG: Dict[str, Any] = {
             "question": "How would you like to filter unhealthy devices? By non-active operational status (Offline/Maintenance) or by open Critical service events?",
         },
     },
+    # [FLOW 1.5] Out-of-domain guard: business terms absent from our network schema are declined honestly
     "unsupported_concepts": [
         "revenue",
         "profit",
@@ -130,9 +156,10 @@ def get_catalog_prompt_context() -> str:
     )
 
     lines.append("\n### RESTRICTIONS:")
-    lines.append("- Never access pg_catalog, information_schema, or tables other than devices, sites, service_events.")
-    lines.append("- Generate a single read-only SELECT query.")
-    lines.append("- For undefined concepts like 'high-risk', ask a clarification.")
+    lines.append("- Never access pg_catalog, information_schema, or tables other than devices, sites, service_events, telemetry_readings.")
+    lines.append("- Generate a single read-only PostgreSQL SELECT query with explicit JOIN ... ON conditions (no Cartesian cross-joins).")
+    lines.append("- Preserve relevant filter/grouping constraints from conversation history on follow-up questions.")
+    lines.append("- For undefined concepts like 'high-risk' or 'unhealthy', ask a clarification.")
     lines.append("- For unsupported concepts (revenue, churn, customer data), mark as unsupported.")
 
     return "\n".join(lines)

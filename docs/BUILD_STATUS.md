@@ -1,7 +1,31 @@
 # QueryTrust AI — Build Status
 
-**Last updated:** 2026-11-26  
-**Current milestone:** 66 — AST Drawer Scroll Performance & Offline Demo / 401 UX Fix  
+**Last updated:** 2026-12-07  
+**Current milestone:** 67 — Query Studio Compositional NL-to-SQL, Multi-Turn Context & Honest Result States  
+**Overall status:** Resolved why self-typed questions in Query Studio previously returned identical fallback output, and hardened AST/UX honesty across both backend and offline demo paths:
+1. ✅ **Semantic Catalog & SQL Validator (`backend/app/core/semantic_catalog.py`, `backend/app/core/sql_validator.py`):**
+   - Added `telemetry_readings` to `ALLOWED_TABLES` and `SEMANTIC_CATALOG` (exposing `recorded_at`, `cpu_percent`, `memory_percent`, `temperature_c`, `packet_loss_percent`, and `latency_ms` while omitting `known_injected_outlier`).
+   - Added Cartesian / `CROSS JOIN` detection in `validate_and_sanitize_sql` so unbounded cross-joins (`SELECT * FROM devices, sites`) are blocked by AST validation.
+2. ✅ **Compositional Backend NL-to-SQL & Multi-Turn Providers (`backend/app/core/llm_provider.py`, `backend/app/config.py`, `.env.example`):**
+   - Upgraded `DemoLLMProvider` to compositionally parse entities (`devices`, `sites`, `service_events`, `telemetry_readings`), filters (type, status, region/EMEA/APAC, city, site code, vendor, model, firmware, asset tag, warranty horizon/month/missing/expired, numeric telemetry thresholds, incident severity/type), aggregations (`COUNT`, `AVG`, `GROUP BY`, including `"top N sites by device count"`), sorting, `LIMIT`, and multi-turn `history` follow-ups (`MT-001`–`MT-008`), plus honest `unsupported` responses for out-of-domain queries.
+   - Treated introspected local replicas containing `devices`/`sites`/`service_events` as fleet schemas while upgrading `_handle_custom_schema` for external PostgreSQL databases (`COUNT`, `SUM`, `AVG`, `MIN`/`MAX`, `GROUP BY`, numeric/string `WHERE` filters, and `LIMIT`).
+   - Updated `GeminiLLMProvider` and `OpenAICompatibleLLMProvider` to include bounded conversation `history`, up to one JSON repair retry, and updated default `GEMINI_MODEL` (`gemini-2.5-flash`).
+3. ✅ **Compositional Offline Demo Query Engine (`frontend/src/lib/offlineQueryEngine.ts`):**
+   - Replaced the static 4-row `fallbackRows` stub in `AskDataView.tsx` with a deterministic 20-device / 12-site synthetic in-memory query engine supporting filters, telemetry thresholds, service events, groupings, scalar counts, multi-turn follow-ups, genuine 0-row matches, AST policy blocks, clarification prompts, and unsupported concept rejections.
+4. ✅ **Query Studio & Data Sources Honesty (`AskDataView.tsx`, `AskDataView.css`, `VirtualizedResultsGrid.tsx`, `AstInspectorPanel.tsx`, `DataSourcesView.tsx`):**
+   - Removed the silent fallback in `AskDataView.tsx` that replaced empty (`0`-row) or failed backend executions with hardcoded sample rows.
+   - Wired `fetchActiveDataSource()` in `AskDataView.tsx` so connected external PostgreSQL databases populate the schema drawer, table count badge, header status, and dynamic starter chips.
+   - Fixed `handleSaveConnection` in `DataSourcesView.tsx` so failed schema introspections (`status !== 'connected'`) display `last_error` instead of a false success banner.
+   - Added a clickable multi-turn conversation turns strip, dynamic safety check status badges/cards (`Blocked` / `Unsupported` / `Clarification` instead of hardcoded `"6 of 6 safety checks passed"`), genuine 0-row state + bar distribution summary in `VirtualizedResultsGrid`, and Helpful/Not Helpful query feedback wiring (`submitQueryFeedback`).
+5. ✅ **Verification:**
+   - `npm --prefix frontend run lint:hex`: `[PASS]` (`Component Hex Count: 0`).
+   - `npm --prefix frontend run lint`: `Found 0 warnings and 0 errors` (`oxlint`, 87 files).
+   - `npm --prefix frontend run build`: `tsc -b && vite build` passed cleanly (`✓ built in 5.38s`).
+   - Node verification script (`test_100_questions.mjs`) on `offlineQueryEngine.ts`: `100` questions tested (`87` executed with rows, `1` executed with 0 rows, `2` clarification, `5` unsupported, `5` blocked; `77` distinct SQL, `70` distinct outputs, `0` issues).
+   - Live browser run against `http://localhost:5173` + FastAPI/PostgreSQL verified Questions 1–38 (`38` distinct SQL queries, real counts/rows) before Chrome remote debugging disconnected at Q39.
+   - `python -m py_compile` passed on all modified backend modules and test files. *(Note: full backend `pytest` re-run after final `llm_provider.py` edits should be executed in the host Python environment.)*
+
+**Previous milestone:** 66 — AST Drawer Scroll Performance & Offline Demo / 401 UX Fix  
 **Overall status:** Eliminated AST inspector drawer scroll lag and fixed Query Studio behavior for Offline Demo mode and expired `401` sessions:
 1. ✅ **Drawer Scroll Performance (`AskDataView.css`, `AskDataView.tsx`, `AstInspectorPanel.tsx`):**
    - Removed full-viewport `backdrop-filter: blur(2px)` on `.studio-drawer-backdrop` (replaced with clean `rgba(0, 0, 0, 0.58)` scrim) so drawer scrolling never forces full-page GPU blur recompositing.

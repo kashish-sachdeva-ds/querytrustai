@@ -145,6 +145,7 @@ def _generate_result_summary(columns: List[str], row_count: int, truncated: bool
     return f"Retrieved {row_count} matching record{'s' if row_count != 1 else ''}{trunc_msg} across {len(columns)} attributes."
 
 
+# Stage A (translate + validate + store, zero execute)
 @router.post("/preview", response_model=PreviewResponse, dependencies=[Depends(rate_limit(max_requests=30, window_seconds=60))])
 async def preview_natural_language_query(
     payload: PreviewRequest,
@@ -259,6 +260,7 @@ async def preview_natural_language_query(
     custom_tables = set(schema_context.get("table_names", [])) if schema_context else None
 
     # Generate candidate structured response via configured LLM provider
+    # [FLOW 4.1] Translate question + bounded chat history + schema context via LLM provider (Demo / Gemini / OpenAI)
     provider = get_llm_provider()
     try:
         llm_resp = await provider.generate_sql_preview(question, history=history, schema_context=schema_context)
@@ -270,6 +272,7 @@ async def preview_natural_language_query(
         )
 
     # Perform AST safety validation based on intent status
+    # [FLOW 4.2] Run 6-Gate SQLGlot AST Guard if intent_status=='ready'; preview NEVER executes SQL
     can_execute = False
     validation_detail: ValidationDetail
     sanitized_sql = None
@@ -313,6 +316,7 @@ async def preview_natural_language_query(
         )
 
     # Persist the preview record in query_runs table
+    # [FLOW 4.3] Store preview & validation metadata in PostgreSQL and return opaque query_run_id UUID
     query_run = QueryRun(
         session_id=session.id if session else None,
         user_id=current_user.id,
@@ -386,7 +390,7 @@ async def preview_natural_language_query(
         created_at=query_run.created_at,
     )
 
-
+# Stage B (lock + owner check + re-validate + read-only run)
 @router.post("/execute", response_model=ExecuteResponse)
 async def execute_previewed_query(
     payload: ExecuteRequest,
@@ -405,6 +409,7 @@ async def execute_previewed_query(
     """
     # Lock the preview row before transitioning it to executing. This makes
     # duplicate requests deterministic even when they land on separate workers.
+    # [FLOW 5.1] Client passes ONLY query_run_id (never raw SQL). Row lock prevents duplicate replay execution.
     query_run = (
         db.query(QueryRun)
         .filter(QueryRun.id == payload.query_run_id)
@@ -419,6 +424,7 @@ async def execute_previewed_query(
 
     # Query previews are private artifacts. An administrator may audit metadata,
     # but must not execute or mutate a different user's preview by guessing its ID.
+    # [FLOW 5.2] Strict owner check (even Admin gets 403 on another user's preview)
     if query_run.user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -462,6 +468,7 @@ async def execute_previewed_query(
     custom_tables = set(active_ds.schema_cache.get("table_names", [])) if (active_ds and active_ds.schema_cache) else None
 
     # Re-validate stored SQL at execution time against active target
+    # [FLOW 5.3] Defense-in-depth: re-run 6-Gate AST check right before execution to block any stored SQL tampering
     val_res = await asyncio.to_thread(validate_and_sanitize_sql, query_run.generated_sql, allowed_tables=custom_tables)
     if not val_res.is_valid:
         query_run.status = "blocked"
@@ -513,6 +520,7 @@ async def execute_previewed_query(
 
         with conn:
             # Set statement timeout to configured limit (default 5s)
+            # [FLOW 5.4] Kernel isolation: run inside read-only role + READ ONLY transaction + 5s statement timeout
             conn.execute(text(f"SET LOCAL statement_timeout = '{settings.QUERY_TIMEOUT_SECONDS * 1000}';"))
             conn.execute(text("SET TRANSACTION READ ONLY;"))
 
@@ -520,6 +528,7 @@ async def execute_previewed_query(
             columns = list(result.keys())
 
             # Fetch rows up to MAX_QUERY_ROWS + 1 to detect truncation
+            # [FLOW 5.5] Clamp output rows and detect if results exceeded MAX_QUERY_ROWS (200)
             fetched = result.fetchmany(settings.MAX_QUERY_ROWS + 1)
             truncated = len(fetched) > settings.MAX_QUERY_ROWS
             final_fetched = fetched[:settings.MAX_QUERY_ROWS]
@@ -573,7 +582,7 @@ async def execute_previewed_query(
             detail="Failed to execute query in read-only transaction.",
         )
 
-
+# Thumps-up/ down feedback
 @router.post("/feedback", response_model=FeedbackResponse)
 def submit_query_feedback(
     payload: FeedbackRequest,
@@ -620,6 +629,7 @@ def submit_query_feedback(
 
     return feedback
 
+# Query history list
 
 @router.get("/history", response_model=QueryHistoryResponse)
 def get_query_history(

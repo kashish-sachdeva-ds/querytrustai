@@ -141,7 +141,7 @@ export const DataSourcesView: React.FC = () => {
     setActionLoading(true)
     setNotification(null)
     try {
-      await createDataSource({
+      const created = await createDataSource({
         name: formName.trim(),
         db_type: 'postgresql',
         host: formHost.trim(),
@@ -152,13 +152,21 @@ export const DataSourcesView: React.FC = () => {
         ssl_mode: formSslMode,
         set_as_active: formSetAsActive,
       })
+      if (created.status !== 'connected') {
+        await loadData()
+        setNotification({
+          type: 'error',
+          message: created.last_error || `Saved '${created.name}', but schema introspection failed. Check credentials and SSL mode.`,
+        })
+        return
+      }
       setShowConnectModal(false)
       setFormPassword('')
       setTestResult(null)
       await loadData()
       setNotification({
         type: 'success',
-        message: `Successfully connected and introspected '${formName}'. It is now ready for Natural-Language Analytics.`,
+        message: `Successfully connected and introspected '${created.name}' (${created.table_count} tables). It is now ready for Natural-Language Analytics.`,
       })
     } catch (err) {
       setNotification({

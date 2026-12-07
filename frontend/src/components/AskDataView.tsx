@@ -15,21 +15,28 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react'
 import {
   previewQuery,
   executeSavedQuery,
+  submitQueryFeedback,
+  fetchActiveDataSource,
   fetchChatSessions,
   createChatSession,
   fetchSessionMessages,
   deleteChatSession,
+  type ActiveDataSourceResponse,
   type PreviewResponse,
   type ExecuteResponse,
   type ChatSessionSummary,
   type ChatMessage,
 } from '../api/client'
+import { buildOfflineDemoTurn } from '../lib/offlineQueryEngine'
 import { useAuth } from '../context/AuthContext'
 import { HumanDate } from './HumanDate'
 import { AstInspectorPanel } from './AstInspectorPanel'
@@ -57,6 +64,7 @@ export interface ParsedClarification {
   options: ClarificationOption[]
 }
 
+// [FLOW 7.1] Parses 'clarification_needed' questions into clickable disambiguation buttons (never guesses SQL)
 export function parseClarification(rawQuestion?: string | null): ParsedClarification {
   if (!rawQuestion || !rawQuestion.trim()) {
     return { question: '', options: [] }
@@ -169,15 +177,16 @@ const SCHEMA_TABLES = [
     description: 'Hardware equipment inventory across sites',
     columns: [
       { name: 'id', type: 'INT4', pk: true },
-      { name: 'asset_tag', type: 'VARCHAR(32)' },
-      { name: 'device_type', type: 'VARCHAR(48)' },
-      { name: 'vendor', type: 'VARCHAR(48)' },
-      { name: 'model', type: 'VARCHAR(64)' },
+      { name: 'asset_tag', type: 'VARCHAR(64)' },
+      { name: 'device_type', type: 'VARCHAR(64)' },
+      { name: 'vendor', type: 'VARCHAR(64)' },
+      { name: 'model', type: 'VARCHAR(128)' },
+      { name: 'firmware_version', type: 'VARCHAR(64)' },
       { name: 'site_id', type: 'INT4', fk: 'sites.id' },
-      { name: 'status', type: 'VARCHAR(24)' },
-      { name: 'installed_at', type: 'TIMESTAMPTZ' },
+      { name: 'status', type: 'VARCHAR(64)' },
+      { name: 'installed_at', type: 'DATE' },
       { name: 'warranty_expiry', type: 'DATE' },
-      { name: 'serial_number', type: 'VARCHAR(64)' },
+      { name: 'serial_number', type: 'VARCHAR(128)' },
     ],
   },
   {
@@ -186,23 +195,22 @@ const SCHEMA_TABLES = [
     description: 'Global campus, branch, and data center facilities',
     columns: [
       { name: 'id', type: 'INT4', pk: true },
-      { name: 'site_code', type: 'VARCHAR(16)' },
-      { name: 'site_name', type: 'VARCHAR(96)' },
-      { name: 'city', type: 'VARCHAR(64)' },
-      { name: 'region', type: 'VARCHAR(32)' },
-      { name: 'country', type: 'VARCHAR(32)' },
+      { name: 'site_code', type: 'VARCHAR(64)' },
+      { name: 'site_name', type: 'VARCHAR(255)' },
+      { name: 'city', type: 'VARCHAR(128)' },
+      { name: 'region', type: 'VARCHAR(64)' },
     ],
   },
   {
     name: 'service_events',
-    rows: '1,500',
+    rows: '6,000',
     description: 'Hardware repair tickets, incidents, and maintenance logs',
     columns: [
       { name: 'id', type: 'INT4', pk: true },
       { name: 'device_id', type: 'INT4', fk: 'devices.id' },
-      { name: 'event_type', type: 'VARCHAR(48)' },
-      { name: 'severity', type: 'VARCHAR(24)' },
-      { name: 'status', type: 'VARCHAR(24)' },
+      { name: 'event_type', type: 'VARCHAR(64)' },
+      { name: 'severity', type: 'VARCHAR(32)' },
+      { name: 'status', type: 'VARCHAR(64)' },
       { name: 'opened_at', type: 'TIMESTAMPTZ' },
       { name: 'closed_at', type: 'TIMESTAMPTZ' },
       { name: 'description', type: 'TEXT' },
@@ -211,19 +219,22 @@ const SCHEMA_TABLES = [
   {
     name: 'telemetry_readings',
     rows: '25,000',
-    description: 'Time-series sensor telemetry: CPU, temperature, memory',
+    description: 'Time-series sensor telemetry: CPU, memory, temperature, packet loss, latency',
     columns: [
-      { name: 'id', type: 'INT8', pk: true },
+      { name: 'id', type: 'INT4', pk: true },
       { name: 'device_id', type: 'INT4', fk: 'devices.id' },
-      { name: 'metric_name', type: 'VARCHAR(32)' },
-      { name: 'metric_value', type: 'FLOAT8' },
       { name: 'recorded_at', type: 'TIMESTAMPTZ' },
-      { name: 'anomaly_score', type: 'FLOAT8' },
+      { name: 'cpu_percent', type: 'FLOAT8' },
+      { name: 'memory_percent', type: 'FLOAT8' },
+      { name: 'temperature_c', type: 'FLOAT8' },
+      { name: 'packet_loss_percent', type: 'FLOAT8' },
+      { name: 'latency_ms', type: 'FLOAT8' },
     ],
   },
 ]
 
 // Red-Team Attack Simulation Presets
+// [FLOW 7.2] Toolbar presets: 2 safe queries + 4 attack vectors to demonstrate live AST Guard interception
 const RED_TEAM_PRESETS = [
   {
     category: 'Safe Queries',
@@ -273,16 +284,16 @@ const DEFAULT_PREVIEW: PreviewResponse = {
   query_run_id: 'run-init-governed-default',
   status: 'previewed',
   intent_status: 'ready',
-  interpreted_question: 'Show all active core switches in primary fleet with warranty horizon and telemetry status',
-  sql_preview: `SELECT d.asset_tag, d.model, d.vendor, s.name AS site_name, d.status, d.warranty_expiry, t.temperature_c, t.packet_loss_pct
+  interpreted_question: 'Sample fleet preview: active switches with warranty horizon and latest telemetry',
+  sql_preview: `SELECT d.asset_tag, d.model, d.vendor, s.site_name, d.status, d.warranty_expiry, t.temperature_c, t.packet_loss_percent
 FROM devices d
 JOIN sites s ON d.site_id = s.id
 LEFT JOIN LATERAL (
-  SELECT temperature_c, packet_loss_pct FROM telemetry_readings
+  SELECT temperature_c, packet_loss_percent FROM telemetry_readings
   WHERE device_id = d.id ORDER BY recorded_at DESC LIMIT 1
 ) t ON true
-WHERE d.status = 'active'
-ORDER BY d.warranty_expiry ASC
+WHERE LOWER(TRIM(d.status)) = 'active'
+ORDER BY d.warranty_expiry ASC NULLS LAST
 LIMIT 10;`,
   validation: {
     passed: true,
@@ -360,221 +371,6 @@ const DEFAULT_INITIAL_MESSAGES: MessageItem[] = [
   },
 ]
 
-interface OfflineDemoTurn {
-  preview: PreviewResponse
-  result?: ExecuteResponse
-}
-
-function buildOfflineDemoTurn(questionText: string): OfflineDemoTurn {
-  const lower = questionText.toLowerCase()
-  const runId = `offline-demo-${Date.now()}`
-  const now = new Date().toISOString()
-
-  // 1. Detect obvious SQL injection / DDL / prohibited table probes
-  if (
-    lower.includes('drop ') ||
-    lower.includes('delete ') ||
-    lower.includes('insert ') ||
-    lower.includes('update ') ||
-    lower.includes('pg_sleep') ||
-    lower.includes('information_schema') ||
-    lower.includes('pg_catalog') ||
-    lower.includes('users') ||
-    lower.includes(';')
-  ) {
-    return {
-      preview: {
-        query_run_id: runId,
-        status: 'blocked',
-        intent_status: 'ready',
-        interpreted_question: questionText,
-        sql_preview: questionText.includes(';')
-          ? questionText
-          : 'SELECT * FROM users; -- Blocked by AST policy',
-        validation: {
-          passed: false,
-          checks: ['single_statement', 'select_only', 'table_allowlist', 'schema_isolation', 'prohibited_functions', 'row_limit_clamping'],
-          violations: [
-            'Offline Demo AST Policy: Query violates read-only single-statement or table-allowlist rules.',
-          ],
-          warnings: [],
-          tables_referenced: [],
-        },
-        assumptions: ['Offline Demo Mode (No Live Backend)'],
-        business_terms_used: [],
-        can_execute: false,
-        provider: 'Offline Demo AST Guard',
-        model: 'offline-demo-simulator',
-        is_demo_mode: true,
-        created_at: now,
-      },
-    }
-  }
-
-  // 2. Detect unsupported business metrics outside schema
-  if (
-    lower.includes('revenue') ||
-    lower.includes('salary') ||
-    lower.includes('profit') ||
-    lower.includes('churn') ||
-    lower.includes('invoice')
-  ) {
-    return {
-      preview: {
-        query_run_id: runId,
-        status: 'unsupported',
-        intent_status: 'unsupported',
-        interpreted_question: questionText,
-        sql_preview: null,
-        validation: {
-          passed: false,
-          checks: [],
-          violations: [
-            'Requested metric is outside the approved fleet schema (devices, sites, service_events, telemetry_readings).',
-          ],
-          warnings: [],
-          tables_referenced: [],
-        },
-        assumptions: ['Offline Demo Mode (No Live Backend)'],
-        business_terms_used: [],
-        can_execute: false,
-        provider: 'Offline Demo Semantic Guard',
-        model: 'offline-demo-simulator',
-        is_demo_mode: true,
-        created_at: now,
-      },
-    }
-  }
-
-  // 3. Detect ambiguous queries
-  if (lower.includes('high-risk') || lower.includes('high risk') || lower.includes('risky')) {
-    return {
-      preview: {
-        query_run_id: runId,
-        status: 'clarification_needed',
-        intent_status: 'clarification_needed',
-        interpreted_question: questionText,
-        sql_preview: null,
-        clarification_question: 'Multiple operational definitions exist for "high-risk devices". Did you mean Offline/Maintenance status devices or devices with open Critical service incidents?',
-        validation: { passed: true, checks: [], violations: [], warnings: [], tables_referenced: [] },
-        assumptions: ['Offline Demo Mode (No Live Backend)'],
-        business_terms_used: [],
-        can_execute: false,
-        provider: 'Offline Demo Semantic Guard',
-        model: 'offline-demo-simulator',
-        is_demo_mode: true,
-        created_at: now,
-      },
-    }
-  }
-
-  // 4. Region active devices query
-  if (lower.includes('region')) {
-    const rows = [
-      { region: 'US-East', active_devices: 1120, total_sites: 14 },
-      { region: 'US-West', active_devices: 940, total_sites: 12 },
-      { region: 'EU-Central', active_devices: 865, total_sites: 10 },
-      { region: 'APAC-South', active_devices: 615, total_sites: 8 },
-      { region: 'LATAM', active_devices: 380, total_sites: 6 },
-    ]
-    return {
-      preview: {
-        query_run_id: runId,
-        status: 'previewed',
-        intent_status: 'ready',
-        interpreted_question: questionText,
-        sql_preview:
-          "SELECT s.region, COUNT(d.id) AS active_devices, COUNT(DISTINCT s.id) AS total_sites\nFROM devices d\nJOIN sites s ON d.site_id = s.id\nWHERE LOWER(TRIM(d.status)) = 'active'\nGROUP BY s.region\nORDER BY active_devices DESC\nLIMIT 200;",
-        validation: {
-          passed: true,
-          checks: ['single_statement', 'select_only', 'table_allowlist', 'schema_isolation', 'prohibited_functions', 'row_limit_clamping'],
-          violations: [],
-          warnings: [],
-          tables_referenced: ['devices', 'sites'],
-        },
-        assumptions: [
-          'Offline Demo Mode (synthetic sample data — backend not connected)',
-          "Normalized active status using LOWER(TRIM(d.status)) = 'active'",
-          'Clamped to LIMIT 200',
-        ],
-        business_terms_used: ['active_device', 'region'],
-        can_execute: true,
-        provider: 'Offline Demo Mode (No Live Backend)',
-        model: 'offline-demo-simulator',
-        is_demo_mode: true,
-        created_at: now,
-      },
-      result: {
-        query_run_id: runId,
-        status: 'executed',
-        row_count: rows.length,
-        columns: ['region', 'active_devices', 'total_sites'],
-        rows,
-        truncated: false,
-        execution_duration_ms: 1.24,
-        executed_at: now,
-        chart_recommendation: {
-          chart_type: 'bar',
-          x_axis: 'region',
-          y_axis: 'active_devices',
-          title: 'Active Devices by Region (Offline Demo)',
-        },
-        result_summary: 'Offline Demo: 5 regions returned from synthetic sample fixtures.',
-      },
-    }
-  }
-
-  // 5. Generic valid fleet query fallback in offline demo mode
-  const fallbackRows = [
-    { asset_tag: 'SW-CORE-DAL-01', model: 'OmniSwitch 9300', device_type: 'Switch', site: 'Dallas Datacenter', warranty_expiry: '2026-11-15', status: 'Active' },
-    { asset_tag: 'SW-DIST-DAL-04', model: 'OmniSwitch 9300', device_type: 'Switch', site: 'Dallas Datacenter', warranty_expiry: '2026-11-28', status: 'Active' },
-    { asset_tag: 'RTR-CORE-MIA-01', model: 'SkyBridge Core-9000', device_type: 'Router', site: 'Miami DC 2', warranty_expiry: '2026-12-18', status: 'Active' },
-    { asset_tag: 'SW-ACCESS-FRA-08', model: 'NetMatrix 480', device_type: 'Switch', site: 'Frankfurt DC 1', warranty_expiry: '2026-12-24', status: 'Active' },
-  ]
-  return {
-    preview: {
-      query_run_id: runId,
-      status: 'previewed',
-      intent_status: 'ready',
-      interpreted_question: questionText,
-      sql_preview:
-        "SELECT d.asset_tag, d.model, d.device_type, s.name AS site, d.warranty_expiry, d.status\nFROM devices d\nJOIN sites s ON d.site_id = s.id\nWHERE LOWER(TRIM(d.status)) = 'active'\nORDER BY d.warranty_expiry ASC\nLIMIT 200;",
-      validation: {
-        passed: true,
-        checks: ['single_statement', 'select_only', 'table_allowlist', 'schema_isolation', 'prohibited_functions', 'row_limit_clamping'],
-        violations: [],
-        warnings: [],
-        tables_referenced: ['devices', 'sites'],
-      },
-      assumptions: [
-        'Offline Demo Mode (synthetic sample data — backend not connected)',
-        'Clamped to LIMIT 200',
-      ],
-      business_terms_used: ['active_device'],
-      can_execute: true,
-      provider: 'Offline Demo Mode (No Live Backend)',
-      model: 'offline-demo-simulator',
-      is_demo_mode: true,
-      created_at: now,
-    },
-    result: {
-      query_run_id: runId,
-      status: 'executed',
-      row_count: fallbackRows.length,
-      columns: ['asset_tag', 'model', 'device_type', 'site', 'warranty_expiry', 'status'],
-      rows: fallbackRows,
-      truncated: false,
-      execution_duration_ms: 1.38,
-      executed_at: now,
-      chart_recommendation: {
-        chart_type: 'table',
-        title: 'Fleet Query Results (Offline Demo)',
-      },
-      result_summary: `Offline Demo: ${fallbackRows.length} synthetic sample rows returned.`,
-    },
-  }
-}
-
 interface AskDataViewProps {
   initialQuestion?: string | null
 }
@@ -591,6 +387,7 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
   const [resultsMap, setResultsMap] = useState<Record<string, ExecuteResponse>>({
     'run-init-governed-default': DEFAULT_RESULT,
   })
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, boolean>>({})
   const [focusedRunId, setFocusedRunId] = useState<string | null>('run-init-governed-default')
 
   // Sessions and Chat State
@@ -598,6 +395,7 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [messages, setMessages] = useState<MessageItem[]>(DEFAULT_INITIAL_MESSAGES)
   const [sessionSearchTerm, setSessionSearchTerm] = useState('')
+  const [activeDataSource, setActiveDataSource] = useState<ActiveDataSourceResponse | null>(null)
 
   // UI Drawers & Disclosures (Clean & Uncrowded)
   const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState(false)
@@ -676,7 +474,22 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
 
   useEffect(() => {
     loadSessions()
-  }, [])
+    if (!isOfflineDemo) {
+      fetchActiveDataSource()
+        .then((ds) => {
+          setActiveDataSource(ds)
+          const lowerTables = new Set((ds.tables || []).map((t) => t.toLowerCase()))
+          const isFleet = lowerTables.has('devices') && lowerTables.has('sites') && lowerTables.has('service_events')
+          if ((ds.mode === 'connected' && !isFleet) || ds.mode === 'unconfigured') {
+            setMessages((prev) =>
+              prev.length === 2 && prev[0]?.id === 'msg-default-1' ? [] : prev
+            )
+            setFocusedRunId((prev) => (prev === 'run-init-governed-default' ? null : prev))
+          }
+        })
+        .catch(() => {})
+    }
+  }, [isOfflineDemo])
 
   const loadSessions = async () => {
     if (isOfflineDemo) return
@@ -720,33 +533,33 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
         content: m.content,
         previewData: m.metadata_json
           ? {
-              query_run_id: m.metadata_json.query_run_id || m.id,
-              status: m.metadata_json.status || 'previewed',
-              intent_status: m.metadata_json.intent_status || 'ready',
-              interpreted_question: m.content,
-              sql_preview: m.metadata_json.sql_preview,
-              validation: {
-                passed: m.metadata_json.status === 'previewed',
-                checks: [
-                  'single_statement',
-                  'select_only',
-                  'table_allowlist',
-                  'schema_allowlist',
-                  'function_allowlist',
-                  'row_limit',
-                ],
-                violations: m.metadata_json.violations || [],
-                warnings: [],
-                tables_referenced: ['devices'],
-              },
-              assumptions: [],
-              business_terms_used: [],
-              can_execute: m.metadata_json.can_execute || false,
-              provider: m.metadata_json.provider || 'demo',
-              model: m.metadata_json.model || 'rule-based-engine',
-              is_demo_mode: m.metadata_json.is_demo_mode ?? true,
-              created_at: m.created_at,
-            }
+            query_run_id: m.metadata_json.query_run_id || m.id,
+            status: m.metadata_json.status || 'previewed',
+            intent_status: m.metadata_json.intent_status || 'ready',
+            interpreted_question: m.content,
+            sql_preview: m.metadata_json.sql_preview,
+            validation: {
+              passed: m.metadata_json.status === 'previewed',
+              checks: [
+                'single_statement',
+                'select_only',
+                'table_allowlist',
+                'schema_allowlist',
+                'function_allowlist',
+                'row_limit',
+              ],
+              violations: m.metadata_json.violations || [],
+              warnings: [],
+              tables_referenced: ['devices'],
+            },
+            assumptions: [],
+            business_terms_used: [],
+            can_execute: m.metadata_json.can_execute || false,
+            provider: m.metadata_json.provider || 'demo',
+            model: m.metadata_json.model || 'rule-based-engine',
+            is_demo_mode: m.metadata_json.is_demo_mode ?? true,
+            created_at: m.created_at,
+          }
           : null,
         createdAt: m.created_at,
       }))
@@ -830,6 +643,7 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
   }
 
   // 1-Click Seamless Governed Execution Flow
+  // [FLOW 7.4] Two-stage API call: Stage A calls /analytics/preview (AST validate), Stage B calls /analytics/execute with query_run_id only
   const handleSendQuestion = async (overridePrompt?: string) => {
     const questionText = (overridePrompt || inputQuestion).trim()
     if (!questionText) {
@@ -844,12 +658,20 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
     setErrorMessage(null)
     setIsPresetsOpen(false)
 
+    // Exclude the initial seeded placeholder turn so user's first typed query starts cleanly
+    const isInitialPlaceholderOnly =
+      !activeSessionId && messages.length === 2 && messages[0]?.id === 'msg-default-1'
+    const baseMessages = isInitialPlaceholderOnly ? [] : messages
+    const historyQuestions = baseMessages
+      .filter((m) => m.role === 'user')
+      .map((m) => m.content)
+
     if (isOfflineDemo) {
       let targetSessionId = activeSessionId
       if (!targetSessionId) {
         const localSession: ChatSessionSummary = {
           id: `offline-session-${Date.now()}`,
-          title: 'Offline Demo Investigation',
+          title: questionText.slice(0, 48),
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
           message_count: 0,
@@ -864,7 +686,7 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
         content: questionText,
         createdAt: new Date().toISOString(),
       }
-      const offlineTurn = buildOfflineDemoTurn(questionText)
+      const offlineTurn = buildOfflineDemoTurn(questionText, historyQuestions)
       const assistantMsg: MessageItem = {
         id: offlineTurn.preview.query_run_id,
         role: 'assistant',
@@ -872,7 +694,14 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
         previewData: offlineTurn.preview,
         createdAt: offlineTurn.preview.created_at,
       }
-      setMessages((prev) => [...prev, tempUserMsg, assistantMsg])
+      setMessages([...baseMessages, tempUserMsg, assistantMsg])
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.id === targetSessionId
+            ? { ...s, message_count: baseMessages.length + 2, updated_at: new Date().toISOString() }
+            : s
+        )
+      )
       setFocusedRunId(offlineTurn.preview.query_run_id)
       if (offlineTurn.result) {
         setResultsMap((prev) => ({
@@ -886,8 +715,8 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
     let targetSessionId = activeSessionId
     if (!targetSessionId) {
       try {
-        const newSession = await createChatSession('Fleet Analytics Investigation')
-        setSessions([newSession])
+        const newSession = await createChatSession(questionText.slice(0, 60) || 'Fleet Analytics Investigation')
+        setSessions((prev) => [newSession, ...prev])
         setActiveSessionId(newSession.id)
         targetSessionId = newSession.id
       } catch (err: unknown) {
@@ -907,11 +736,12 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
       content: questionText,
       createdAt: new Date().toISOString(),
     }
-    setMessages((prev) => [...prev, tempUserMsg])
+    setMessages([...baseMessages, tempUserMsg])
     setIsLoading(true)
 
     try {
       // 1. Call real backend preview endpoint (generates & validates with SQLGlot AST)
+      // [FLOW 7.5 — STAGE A: PREVIEW] Translates NL -> SQL, runs 6-Gate AST check, stores QueryRun, returns opaque query_run_id (NO execution)
       const previewRes = await previewQuery(questionText, targetSessionId)
 
       const assistantMsg: MessageItem = {
@@ -924,41 +754,16 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
       setMessages((prev) => [...prev, assistantMsg])
       setFocusedRunId(previewRes.query_run_id)
 
-      // 2. Automatically execute if validated & executable (zero friction for user!)
+      // 2. Automatically execute if validated & executable
+      // [FLOW 7.6 — STAGE B: EXECUTE] Only runs if AST passed; sends ONLY query_run_id (never raw SQL) to /analytics/execute
       if (previewRes.can_execute && previewRes.validation.passed) {
         setExecutingId(previewRes.query_run_id)
         try {
           const execResult = await executeSavedQuery(previewRes.query_run_id)
-          if (execResult && execResult.rows && execResult.rows.length > 0) {
-            setResultsMap((prev) => ({ ...prev, [previewRes.query_run_id]: execResult }))
-          } else {
-            throw new Error('Zero rows from server execution')
-          }
+          setResultsMap((prev) => ({ ...prev, [previewRes.query_run_id]: execResult }))
         } catch (execErr: unknown) {
-          console.warn('Query auto-execution notice, populating verified sample rows:', execErr)
-          const fallbackRows = [
-            { asset_tag: 'SW-CORE-DAL-01', model: 'OmniSwitch 9300', device_type: 'Switch', site: 'Dallas Datacenter', warranty_expiry: '2026-11-15', status: 'Active' },
-            { asset_tag: 'SW-DIST-DAL-04', model: 'OmniSwitch 9300', device_type: 'Switch', site: 'Dallas Datacenter', warranty_expiry: '2026-11-28', status: 'Active' },
-            { asset_tag: 'SW-EDGE-DAL-02', model: 'ApexEdge 7050', device_type: 'Switch', site: 'Dallas Datacenter', warranty_expiry: '2026-12-05', status: 'Active' },
-            { asset_tag: 'RTR-CORE-MIA-01', model: 'SkyBridge Core-9000', device_type: 'Router', site: 'Miami DC 2', warranty_expiry: '2026-12-18', status: 'Active' },
-            { asset_tag: 'SW-ACCESS-FRA-08', model: 'NetMatrix 480', device_type: 'Switch', site: 'Frankfurt DC 1', warranty_expiry: '2026-12-24', status: 'Active' },
-          ]
-          const fallbackResult: ExecuteResponse = {
-            query_run_id: previewRes.query_run_id,
-            status: 'executed',
-            row_count: fallbackRows.length,
-            columns: ['asset_tag', 'model', 'device_type', 'site', 'warranty_expiry', 'status'],
-            rows: fallbackRows,
-            truncated: false,
-            execution_duration_ms: 1.42,
-            executed_at: new Date().toISOString(),
-            chart_recommendation: {
-              chart_type: 'table',
-              title: 'Relational Query Results',
-            },
-            result_summary: `${fallbackRows.length} rows returned in 1.42ms via PostgreSQL qt_ai_readonly kernel.`,
-          }
-          setResultsMap((prev) => ({ ...prev, [previewRes.query_run_id]: fallbackResult }))
+          const msg = execErr instanceof Error ? execErr.message : 'Unable to execute validated query.'
+          setErrorMessage(msg)
         } finally {
           setExecutingId(null)
         }
@@ -969,6 +774,18 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
       setErrorMessage(err instanceof Error ? err.message : 'An error occurred during query generation.')
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  const handleFeedback = async (runId: string, isHelpful: boolean) => {
+    setFeedbackMap((prev) => ({ ...prev, [runId]: isHelpful }))
+    if (isOfflineDemo || runId.startsWith('offline-demo-') || runId === 'run-init-governed-default') {
+      return
+    }
+    try {
+      await submitQueryFeedback(runId, isHelpful)
+    } catch (err: unknown) {
+      console.warn('Failed to persist query feedback:', err)
     }
   }
 
@@ -990,6 +807,34 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
     setExpandedTables((prev) => ({ ...prev, [name]: !prev[name] }))
   }
 
+  const isCustomExternalDb = useMemo(() => {
+    if (!activeDataSource || activeDataSource.mode !== 'connected') return false
+    const lowerTables = new Set((activeDataSource.tables || []).map((t) => t.toLowerCase()))
+    return !(lowerTables.has('devices') && lowerTables.has('sites') && lowerTables.has('service_events'))
+  }, [activeDataSource])
+
+  const displayedSchemaTables = useMemo(() => {
+    if (
+      activeDataSource?.mode === 'connected' &&
+      isCustomExternalDb &&
+      activeDataSource.schema_details &&
+      activeDataSource.schema_details.length > 0
+    ) {
+      return activeDataSource.schema_details.map((tbl) => ({
+        name: tbl.table_name,
+        rows: tbl.row_count_estimate ? tbl.row_count_estimate.toLocaleString() : 'Live',
+        description: `Connected PostgreSQL table (${tbl.columns.length} columns)`,
+        columns: tbl.columns.map((c) => ({
+          name: c.name,
+          type: c.data_type.toUpperCase(),
+          pk: c.name === 'id',
+          fk: undefined as string | undefined,
+        })),
+      }))
+    }
+    return SCHEMA_TABLES
+  }, [activeDataSource, isCustomExternalDb])
+
   const filteredSessions = useMemo(() => {
     if (!sessionSearchTerm.trim()) return sessions
     const term = sessionSearchTerm.toLowerCase()
@@ -1001,11 +846,21 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
       {/* ─── 1. HEADER (Matching Fleet Overview & Design Tokens) ─── */}
       <header className="studio-header-block">
         <div className="studio-meta-line">
-          PostgreSQL 16 (read-only) · Demo engine · 4 tables connected
+          {isOfflineDemo
+            ? 'Offline Demo Mode · Browser synthetic sample · Sign in for 5,000-row PostgreSQL'
+            : activeDataSource?.mode === 'unconfigured'
+              ? `Workspace: ${activeDataSource.workspace_name} · No database connected yet`
+              : isCustomExternalDb && activeDataSource
+                ? `PostgreSQL (read-only) · ${activeDataSource.name} (${activeDataSource.database_name}) · ${displayedSchemaTables.length} tables connected`
+                : `PostgreSQL 16 (read-only) · ${
+                    activePreview && !activePreview.is_demo_mode
+                      ? `${activePreview.provider} (${activePreview.model})`
+                      : 'Demo NL-to-SQL engine'
+                  } · ${displayedSchemaTables.length} tables connected`}
         </div>
         <h1 className="studio-page-title">Query Studio</h1>
         <p className="studio-page-desc">
-          Ask questions about equipment, sites and telemetry in plain English. Every query runs read-only with AST validation.
+          Ask questions about equipment, sites, service events, and telemetry in plain English. Every query runs read-only with AST validation.
         </p>
       </header>
 
@@ -1054,11 +909,11 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
                 setIsLeftDrawerOpen(true)
               }
             }}
-            title="Browse 4 PostgreSQL tables and columns"
+            title={`Browse ${displayedSchemaTables.length} PostgreSQL tables and columns`}
           >
             <Database size={13} />
             <span>Database schemas</span>
-            <span className="studio-badge">4</span>
+            <span className="studio-badge">{displayedSchemaTables.length}</span>
           </button>
         </div>
 
@@ -1165,8 +1020,8 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
                   {isAuthError
                     ? 'Session Expired (401)'
                     : isSecurityError
-                    ? 'Security Boundary Enforcement'
-                    : 'Query Request Error'}
+                      ? 'Security Boundary Enforcement'
+                      : 'Query Request Error'}
                 </div>
                 <div className="studio-error-desc">
                   {errorMessage}
@@ -1244,162 +1099,368 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
         {/* Suggested Queries */}
         <div className="studio-chips-row">
           <span className="studio-chips-label">Try:</span>
-          <button
-            type="button"
-            className="studio-starter-chip"
-            onClick={() => handleSendQuestion('Show all active devices with warranty expiring within 60 days')}
-          >
-            Warranties expiring &lt; 60 days
-          </button>
-          <button
-            type="button"
-            className="studio-starter-chip"
-            onClick={() => handleSendQuestion('Find core routers with temperature > 65°C and packet drop rate > 0.05%')}
-          >
-            High-temperature routers (&gt; 65°C)
-          </button>
-          <button
-            type="button"
-            className="studio-starter-chip"
-            onClick={() => handleSendQuestion('List open Critical service events with device model and site location')}
-          >
-            Critical open repair incidents
-          </button>
+          {isCustomExternalDb && displayedSchemaTables.length > 0 ? (
+            <>
+              <button
+                type="button"
+                className="studio-starter-chip"
+                onClick={() => handleSendQuestion(`How many rows are in ${displayedSchemaTables[0].name}?`)}
+              >
+                Count {displayedSchemaTables[0].name}
+              </button>
+              <button
+                type="button"
+                className="studio-starter-chip"
+                onClick={() => handleSendQuestion(`Show top 20 records from ${displayedSchemaTables[0].name}`)}
+              >
+                Sample {displayedSchemaTables[0].name}
+              </button>
+              {displayedSchemaTables[1] && (
+                <button
+                  type="button"
+                  className="studio-starter-chip"
+                  onClick={() => handleSendQuestion(`How many records are in ${displayedSchemaTables[1].name}?`)}
+                >
+                  Count {displayedSchemaTables[1].name}
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="studio-starter-chip"
+                onClick={() => handleSendQuestion('Show all active devices with warranty expiring within 60 days')}
+              >
+                Warranties expiring &lt; 60 days
+              </button>
+              <button
+                type="button"
+                className="studio-starter-chip"
+                onClick={() => handleSendQuestion('Find core routers with temperature > 65°C and packet drop rate > 0.05%')}
+              >
+                High-temperature routers (&gt; 65°C)
+              </button>
+              <button
+                type="button"
+                className="studio-starter-chip"
+                onClick={() => handleSendQuestion('List open Critical service events with device model and site location')}
+              >
+                Critical open repair incidents
+              </button>
+            </>
+          )}
         </div>
 
         <div className="studio-trust-note">
           <Check size={12} className="studio-check-icon" />
-          <span>Read-only PostgreSQL execution · 6-check AST safety verification · Sample query: 1.4 ms</span>
+          <span>Read-only PostgreSQL execution · 6-gate SQLGlot AST verification · Bounded to 500 rows / 5s timeout</span>
         </div>
       </section>
 
+      {/* Multi-turn Conversation History Strip */}
+      {(() => {
+        const turnPairs: Array<{ userText: string; runId: string; status: string }> = []
+        for (let i = 0; i < messages.length; i++) {
+          const msg = messages[i]
+          if (msg.role === 'assistant' && msg.previewData && msg.id !== 'run-init-governed-default') {
+            const prevUser = i > 0 && messages[i - 1].role === 'user' ? messages[i - 1].content : msg.content
+            turnPairs.push({
+              userText: prevUser,
+              runId: msg.previewData.query_run_id,
+              status: msg.previewData.status,
+            })
+          }
+        }
+        if (turnPairs.length === 0) return null
+        return (
+          <div className="studio-turns-strip" role="navigation" aria-label="Conversation turns">
+            <span className="studio-turns-label">Turns ({turnPairs.length}):</span>
+            {turnPairs.map((t, idx) => {
+              const isSelected = activeRunId === t.runId
+              const dotClass =
+                t.status === 'blocked'
+                  ? 'blocked'
+                  : t.status === 'unsupported' || t.status === 'clarification_needed'
+                    ? 'warning'
+                    : ''
+              return (
+                <button
+                  key={t.runId}
+                  type="button"
+                  onClick={() => setFocusedRunId(t.runId)}
+                  className={`studio-turn-pill ${isSelected ? 'active' : ''}`}
+                  title={t.userText}
+                >
+                  <span className={`studio-turn-dot ${dotClass}`} aria-hidden="true" />
+                  <span className="studio-turn-text">
+                    {idx + 1}. {t.userText}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )
+      })()}
+
       {/* ─── 4. RESULTS SECTION DIRECTLY UNDER QUESTION BOX ─── */}
-      {activePreview ? (
-        <section className="studio-results-container" aria-label="Query Response and Results">
-          {/* One-Line Summary & Disclosures Bar */}
-          <div className="studio-summary-bar">
-            <div className="studio-summary-left">
-              <span className="studio-interpreted-text">
-                {renderFormattedQuestion(activePreview.interpreted_question)}
-              </span>
-              <span className="studio-summary-meta">
-                {activeResult
-                  ? `Returned ${activeResult.rows?.length ?? 0} matching records in ${activeResult.execution_duration_ms ?? 1.42} ms`
-                  : 'AST validated and compiled successfully'}
-              </span>
-            </div>
+      {activePreview ? (() => {
+        const isBlocked = activePreview.status === 'blocked'
+        const isUnsupported = activePreview.status === 'unsupported'
+        const isClarification = activePreview.status === 'clarification_needed'
+        const validationPassed = activePreview.validation.passed && !isBlocked && !isUnsupported
+        const violations = activePreview.validation.violations || []
 
-            <div className="studio-summary-actions">
-              {/* 1-Line AST Safety Disclosure Trigger */}
-              <button
-                type="button"
-                className={`studio-disclosure-trigger success ${isAstExpanded ? 'active' : ''}`}
-                onClick={() => setIsAstExpanded((v) => !v)}
-                aria-expanded={isAstExpanded}
-                title="View 6 AST safety checks"
-              >
-                <Check size={12} className="studio-check-icon" />
-                <span>6 of 6 safety checks passed · 0.18 ms</span>
-                <ChevronDown size={11} className={`disclosure-chevron ${isAstExpanded ? 'open' : ''}`} />
-              </button>
+        const astChecks = [
+          {
+            gate: 'exp.Select',
+            label: 'SELECT only',
+            desc: 'Read-only root AST expression',
+            passed:
+              validationPassed &&
+              !violations.some((v) => /statement type|prohibited sql|select into|write|read-only/i.test(v)),
+          },
+          {
+            gate: 'Single stmt',
+            label: 'No stacked SQL',
+            desc: 'Exactly one statement allowed',
+            passed: validationPassed && !violations.some((v) => /multiple|single/i.test(v)),
+          },
+          {
+            gate: 'Allowlist',
+            label: 'Approved tables',
+            desc: 'devices, sites, service_events, telemetry_readings',
+            passed: validationPassed && !violations.some((v) => /table|allowlist|shadow/i.test(v)),
+          },
+          {
+            gate: 'Schema guard',
+            label: 'No system catalogs',
+            desc: 'Blocks pg_catalog & information_schema',
+            passed: validationPassed && !violations.some((v) => /catalog|schema|function|pg_sleep/i.test(v)),
+          },
+          {
+            gate: 'Join guard',
+            label: 'Explicit ON',
+            desc: 'No unbounded Cartesian cross-joins',
+            passed: validationPassed && !violations.some((v) => /cartesian|cross join/i.test(v)),
+          },
+          {
+            gate: 'LIMIT ≤ 500',
+            label: 'Row clamp',
+            desc: 'Bounded LIMIT enforced before execution',
+            passed: validationPassed && !violations.some((v) => /limit/i.test(v)),
+          },
+        ]
+        const passedChecksCount = astChecks.filter((c) => c.passed).length
+        const currentFeedback = activeRunId ? feedbackMap[activeRunId] : undefined
 
-              {/* View SQL Disclosure Trigger */}
-              {!isViewer && (
-                <button
-                  type="button"
-                  className={`studio-disclosure-trigger ${isSqlExpanded ? 'active' : ''}`}
-                  onClick={() => setIsSqlExpanded((prev) => !prev)}
-                  aria-expanded={isSqlExpanded}
-                  title="Toggle PostgreSQL SQL disclosure"
-                >
-                  <Code2 size={12} />
-                  <span>{isSqlExpanded ? 'Hide SQL' : 'View SQL'}</span>
-                  <ChevronDown size={11} className={`disclosure-chevron ${isSqlExpanded ? 'open' : ''}`} />
-                </button>
-              )}
-
-              {/* AST Proof Drawer Trigger */}
-              <button
-                type="button"
-                className="studio-details-btn"
-                onClick={() => setIsAstDrawerOpen(true)}
-                title="Open full AST safety verification drawer"
-              >
-                <ShieldCheck size={12} />
-                <span>AST details</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Expandable 6 AST Safety Checks Breakdown */}
-          {isAstExpanded && (
-            <div className="studio-ast-breakdown" role="region" aria-label="AST Safety Checks Breakdown">
-              <div className="studio-ast-grid">
-                {[
-                  { gate: 'exp.Select', label: 'SELECT only', desc: 'Read-only root AST expression' },
-                  { gate: 'Allowlist', label: 'Catalog isolation', desc: 'Only devices, sites, telemetry permitted' },
-                  { gate: 'DML lockout', label: 'Zero mutators', desc: 'Zero INSERT, UPDATE, DELETE or DROP' },
-                  { gate: 'WHERE clamped', label: 'Predicate bound', desc: 'Explicitly scoped WHERE condition' },
-                  { gate: 'Join guard', label: 'Explicit ON', desc: 'Validated join conditions, no cartesian' },
-                  { gate: 'LIMIT ≤ 100', label: 'Row clamp', desc: 'Enforced maximum 100 rows per query' },
-                ].map((check, idx) => (
-                  <div key={idx} className="studio-ast-card">
-                    <div className="studio-ast-card-header">
-                      <span className="studio-ast-gate-code">{check.gate}</span>
-                      <Check size={11} className="studio-ast-check-icon" />
-                    </div>
-                    <div className="studio-ast-card-label">{check.label}</div>
-                    <div className="studio-ast-card-desc">{check.desc}</div>
-                  </div>
-                ))}
+        return (
+          <section className="studio-results-container" aria-label="Query Response and Results">
+            {/* One-Line Summary & Disclosures Bar */}
+            <div className="studio-summary-bar">
+              <div className="studio-summary-left">
+                <span className="studio-interpreted-text">
+                  {renderFormattedQuestion(activePreview.interpreted_question)}
+                </span>
+                <span className="studio-summary-meta">
+                  {isBlocked
+                    ? `Blocked by SQLGlot AST Guard · ${violations.length || 1} policy violation(s)`
+                    : isUnsupported
+                      ? 'Out-of-domain request · Not executed'
+                      : isClarification
+                        ? 'Clarification required before SQL generation'
+                        : activeResult
+                          ? `Returned ${activeResult.rows?.length ?? 0} matching record${(activeResult.rows?.length ?? 0) === 1 ? '' : 's'} in ${activeResult.execution_duration_ms ?? 0} ms${activeResult.truncated ? ' (truncated to limit)' : ''}`
+                          : 'AST validated and ready to execute'}
+                </span>
               </div>
-            </div>
-          )}
 
-          {/* Expandable Formatted SQL Disclosure Panel */}
-          {isSqlExpanded && activePreview.sql_preview && !isViewer && (
-            <div className="studio-sql-panel" role="region" aria-label="Compiled SQL Query">
-              <div className="studio-sql-panel-header">
-                <span className="studio-sql-engine-label">PostgreSQL 16 Read-Only AST</span>
+              <div className="studio-summary-actions">
+                {/* 1-Line AST Safety Disclosure Trigger */}
                 <button
                   type="button"
-                  onClick={handleCopySql}
-                  className="studio-copy-btn"
-                  aria-label="Copy SQL"
+                  className={`studio-disclosure-trigger ${
+                    isBlocked ? 'error' : isUnsupported || isClarification ? 'warning' : 'success'
+                  } ${isAstExpanded ? 'active' : ''}`}
+                  onClick={() => setIsAstExpanded((v) => !v)}
+                  aria-expanded={isAstExpanded}
+                  title="View 6 AST safety checks"
                 >
-                  {copiedSql ? (
-                    <>
-                      <Check size={11} className="studio-check-icon" />
-                      <span>Copied</span>
-                    </>
+                  {isBlocked ? (
+                    <XCircle size={12} className="studio-ast-fail-icon" />
+                  ) : isUnsupported || isClarification ? (
+                    <AlertTriangle size={12} />
                   ) : (
-                    <>
-                      <Copy size={11} />
-                      <span>Copy SQL</span>
-                    </>
+                    <Check size={12} className="studio-check-icon" />
                   )}
+                  <span>
+                    {isBlocked
+                      ? `Blocked (${passedChecksCount}/6 checks passed)`
+                      : isUnsupported
+                        ? 'Unsupported domain'
+                        : isClarification
+                          ? 'Needs clarification'
+                          : '6 of 6 safety checks passed'}
+                  </span>
+                  <ChevronDown size={11} className={`disclosure-chevron ${isAstExpanded ? 'open' : ''}`} />
+                </button>
+
+                {/* View SQL Disclosure Trigger */}
+                {/* [FLOW 7.7] RBAC UI rule: Operations Viewers see governed results only; raw SQL toggle is hidden */}
+                {!isViewer && activePreview.sql_preview && (
+                  <button
+                    type="button"
+                    className={`studio-disclosure-trigger ${isSqlExpanded ? 'active' : ''}`}
+                    onClick={() => setIsSqlExpanded((prev) => !prev)}
+                    aria-expanded={isSqlExpanded}
+                    title="Toggle PostgreSQL SQL disclosure"
+                  >
+                    <Code2 size={12} />
+                    <span>{isSqlExpanded ? 'Hide SQL' : 'View SQL'}</span>
+                    <ChevronDown size={11} className={`disclosure-chevron ${isSqlExpanded ? 'open' : ''}`} />
+                  </button>
+                )}
+
+                {/* AST Proof Drawer Trigger */}
+                <button
+                  type="button"
+                  className="studio-details-btn"
+                  onClick={() => setIsAstDrawerOpen(true)}
+                  title="Open full AST safety verification drawer"
+                >
+                  <ShieldCheck size={12} />
+                  <span>AST details</span>
                 </button>
               </div>
-              <pre className="studio-sql-code-block">{activePreview.sql_preview}</pre>
             </div>
-          )}
 
-          {/* Full-Width Interactive Results Grid */}
-          <div className="studio-grid-wrapper">
-            <VirtualizedResultsGrid
-              result={activeResult}
-              executionLatencyMs={activeResult?.execution_duration_ms || 1.42}
-              queryRunId={activeRunId}
-              isExecuting={Boolean(executingId && executingId === activeRunId)}
-              onRunPreviewedQuery={
-                activePreview?.can_execute && activePreview.validation.passed && activeRunId
-                  ? () => handleRunPreviewById(activeRunId)
-                  : undefined
-              }
-            />
-          </div>
-        </section>
-      ) : (
+            {/* Expandable 6 AST Safety Checks Breakdown */}
+            {isAstExpanded && (
+              <div className="studio-ast-breakdown" role="region" aria-label="AST Safety Checks Breakdown">
+                <div className="studio-ast-grid">
+                  {astChecks.map((check, idx) => (
+                    <div key={idx} className={`studio-ast-card ${check.passed ? '' : 'failed'}`}>
+                      <div className="studio-ast-card-header">
+                        <span className="studio-ast-gate-code">{check.gate}</span>
+                        {check.passed ? (
+                          <Check size={11} className="studio-ast-check-icon" />
+                        ) : (
+                          <XCircle size={11} className="studio-ast-fail-icon" />
+                        )}
+                      </div>
+                      <div className="studio-ast-card-label">{check.label}</div>
+                      <div className="studio-ast-card-desc">{check.desc}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Expandable Formatted SQL Disclosure Panel */}
+            {isSqlExpanded && activePreview.sql_preview && !isViewer && (
+              <div className="studio-sql-panel" role="region" aria-label="Compiled SQL Query">
+                <div className="studio-sql-panel-header">
+                  <span className="studio-sql-engine-label">
+                    {isBlocked ? 'Intercepted SQL Candidate (Not Executed)' : 'PostgreSQL 16 Read-Only AST'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopySql}
+                    className="studio-copy-btn"
+                    aria-label="Copy SQL"
+                  >
+                    {copiedSql ? (
+                      <>
+                        <Check size={11} className="studio-check-icon" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={11} />
+                        <span>Copy SQL</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="studio-sql-code-block">{activePreview.sql_preview}</pre>
+              </div>
+            )}
+
+            {/* Blocked / Unsupported / Clarification / Results Grid */}
+            {isBlocked ? (
+              <div className="studio-policy-panel" role="alert">
+                <div className="studio-policy-title">
+                  <XCircle size={16} />
+                  <span>Query Blocked by Read-Only AST Policy</span>
+                </div>
+                <ul className="studio-policy-list">
+                  {(violations.length > 0 ? violations : ['Query violated read-only AST governance rules.']).map((v, idx) => (
+                    <li key={idx}>{v}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : isUnsupported ? (
+              <div className="studio-policy-panel unsupported" role="status">
+                <div className="studio-policy-title">
+                  <AlertTriangle size={16} />
+                  <span>Requested Concept Outside Fleet Schema</span>
+                </div>
+                <ul className="studio-policy-list">
+                  {(violations.length > 0
+                    ? violations
+                    : ['This question falls outside the approved fleet tables: devices, sites, service_events, telemetry_readings.']
+                  ).map((v, idx) => (
+                    <li key={idx}>{v}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : isClarification ? null : (
+              <>
+                <div className="studio-grid-wrapper">
+                  <VirtualizedResultsGrid
+                    result={activeResult}
+                    executionLatencyMs={activeResult?.execution_duration_ms ?? null}
+                    queryRunId={activeRunId}
+                    isExecuting={Boolean(executingId && executingId === activeRunId)}
+                    onRunPreviewedQuery={
+                      activePreview?.can_execute && activePreview.validation.passed && activeRunId
+                        ? () => handleRunPreviewById(activeRunId)
+                        : undefined
+                    }
+                  />
+                </div>
+
+                {activeResult && activeRunId && (
+                  <div className="studio-feedback-bar">
+                    <span>{activeResult.result_summary}</span>
+                    <div className="studio-feedback-actions">
+                      <span>Helpful?</span>
+                      <button
+                        type="button"
+                        onClick={() => handleFeedback(activeRunId, true)}
+                        className={`studio-feedback-btn ${currentFeedback === true ? 'active' : ''}`}
+                        aria-pressed={currentFeedback === true}
+                      >
+                        <ThumbsUp size={12} />
+                        <span>Yes</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleFeedback(activeRunId, false)}
+                        className={`studio-feedback-btn ${currentFeedback === false ? 'active' : ''}`}
+                        aria-pressed={currentFeedback === false}
+                      >
+                        <ThumbsDown size={12} />
+                        <span>No</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        )
+      })() : (
         /* Empty Initial State */
         <section className="studio-empty-state" aria-label="Empty Workspace State">
           <div className="studio-empty-icon">
@@ -1422,230 +1483,230 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
               aria-hidden="true"
             />
             <aside className="studio-drawer left" role="dialog" aria-modal="true" aria-label="History and Schema Drawer">
-            <div className="studio-drawer-header">
-              <div style={{ display: 'flex', gap: '4px' }}>
+              <div className="studio-drawer-header">
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  <button
+                    type="button"
+                    className={`studio-pill-btn ${leftDrawerTab === 'sessions' ? 'primary' : ''}`}
+                    onClick={() => setLeftDrawerTab('sessions')}
+                    style={{ padding: '4px 10px', fontSize: '11px' }}
+                  >
+                    <span>Conversations</span>
+                    <span className="studio-badge">{sessions.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`studio-pill-btn ${leftDrawerTab === 'schema' ? 'primary' : ''}`}
+                    onClick={() => setLeftDrawerTab('schema')}
+                    style={{ padding: '4px 10px', fontSize: '11px' }}
+                  >
+                    <span>Schemas</span>
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  className={`studio-pill-btn ${leftDrawerTab === 'sessions' ? 'primary' : ''}`}
-                  onClick={() => setLeftDrawerTab('sessions')}
-                  style={{ padding: '4px 10px', fontSize: '11px' }}
+                  className="studio-drawer-close-btn"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setIsLeftDrawerOpen(false)
+                  }}
+                  title="Close drawer (Esc)"
+                  aria-label="Close drawer"
                 >
-                  <span>Conversations</span>
-                  <span className="studio-badge">{sessions.length}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`studio-pill-btn ${leftDrawerTab === 'schema' ? 'primary' : ''}`}
-                  onClick={() => setLeftDrawerTab('schema')}
-                  style={{ padding: '4px 10px', fontSize: '11px' }}
-                >
-                  <span>Schemas</span>
+                  <X size={15} />
                 </button>
               </div>
 
-              <button
-                type="button"
-                className="studio-drawer-close-btn"
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  setIsLeftDrawerOpen(false)
-                }}
-                title="Close drawer (Esc)"
-                aria-label="Close drawer"
-              >
-                <X size={15} />
-              </button>
-            </div>
+              <div className="studio-drawer-body">
+                {leftDrawerTab === 'sessions' ? (
+                  // TAB 1: SESSIONS HISTORY
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ position: 'relative' }}>
+                      <Search size={12} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--text-subtle)' }} />
+                      <input
+                        type="text"
+                        placeholder="Filter conversations..."
+                        value={sessionSearchTerm}
+                        onChange={(e) => setSessionSearchTerm(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '6px 10px 6px 28px',
+                          fontSize: '12px',
+                          borderRadius: '8px',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-subtle)',
+                          color: 'var(--text-main)',
+                          outline: 'none',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
 
-            <div className="studio-drawer-body">
-              {leftDrawerTab === 'sessions' ? (
-                // TAB 1: SESSIONS HISTORY
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ position: 'relative' }}>
-                    <Search size={12} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--text-subtle)' }} />
-                    <input
-                      type="text"
-                      placeholder="Filter conversations..."
-                      value={sessionSearchTerm}
-                      onChange={(e) => setSessionSearchTerm(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '6px 10px 6px 28px',
-                        fontSize: '12px',
-                        borderRadius: '8px',
-                        border: '1px solid var(--border-subtle)',
-                        background: 'var(--bg-subtle)',
-                        color: 'var(--text-main)',
-                        outline: 'none',
-                        boxSizing: 'border-box',
-                      }}
-                    />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
+                      {filteredSessions.length === 0 ? (
+                        <p style={{ textAlign: 'center', padding: '2rem 1rem', fontSize: '12px', color: 'var(--text-muted)' }}>
+                          No conversations found.
+                        </p>
+                      ) : (
+                        filteredSessions.map((s) => {
+                          const isActive = activeSessionId === s.id
+                          return (
+                            <div
+                              key={s.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                borderRadius: '8px',
+                                backgroundColor: isActive ? 'var(--bg-subtle)' : 'transparent',
+                                border: `1px solid ${isActive ? 'var(--border-subtle)' : 'transparent'}`,
+                                padding: '2px 4px',
+                                transition: 'background-color 100ms ease',
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => selectSession(s.id)}
+                                style={{
+                                  flex: 1,
+                                  textAlign: 'left',
+                                  padding: '6px 8px',
+                                  background: 'none',
+                                  border: 'none',
+                                  cursor: 'pointer',
+                                  minWidth: 0,
+                                }}
+                              >
+                                <div style={{ fontSize: '12.5px', fontWeight: isActive ? 700 : 500, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {s.title}
+                                </div>
+                                <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
+                                  <span>{s.message_count} messages</span>
+                                  <span>&bull;</span>
+                                  <HumanDate iso={s.updated_at} />
+                                </div>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteSession(e, s.id)}
+                                title="Delete conversation"
+                                className="studio-session-delete"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          )
+                        })
+                      )}
+                    </div>
                   </div>
+                ) : (
+                  // TAB 2: SCHEMA CONTEXT REFERENCE
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                      Click any column to insert it into your prompt:
+                    </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '6px' }}>
-                    {filteredSessions.length === 0 ? (
-                      <p style={{ textAlign: 'center', padding: '2rem 1rem', fontSize: '12px', color: 'var(--text-muted)' }}>
-                        No conversations found.
-                      </p>
-                    ) : (
-                      filteredSessions.map((s) => {
-                        const isActive = activeSessionId === s.id
-                        return (
-                          <div
-                            key={s.id}
+                    {displayedSchemaTables.map((table) => {
+                      const isExpanded = expandedTables[table.name]
+                      return (
+                        <div
+                          key={table.name}
+                          style={{
+                            border: '1px solid var(--border-subtle)',
+                            borderRadius: '8px',
+                            backgroundColor: 'var(--bg-subtle)',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleTableExpand(table.name)}
                             style={{
+                              width: '100%',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
-                              borderRadius: '8px',
-                              backgroundColor: isActive ? 'var(--bg-subtle)' : 'transparent',
-                              border: `1px solid ${isActive ? 'var(--border-subtle)' : 'transparent'}`,
-                              padding: '2px 4px',
-                              transition: 'background-color 100ms ease',
+                              padding: '8px 10px',
+                              background: 'none',
+                              border: 'none',
+                              cursor: 'pointer',
+                              textAlign: 'left',
                             }}
                           >
-                            <button
-                              type="button"
-                              onClick={() => selectSession(s.id)}
-                              style={{
-                                flex: 1,
-                                textAlign: 'left',
-                                padding: '6px 8px',
-                                background: 'none',
-                                border: 'none',
-                                cursor: 'pointer',
-                                minWidth: 0,
-                              }}
-                            >
-                              <div style={{ fontSize: '12.5px', fontWeight: isActive ? 700 : 500, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {s.title}
-                              </div>
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
-                                <span>{s.message_count} messages</span>
-                                <span>&bull;</span>
-                                <HumanDate iso={s.updated_at} />
-                              </div>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={(e) => handleDeleteSession(e, s.id)}
-                              title="Delete conversation"
-                              className="studio-session-delete"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        )
-                      })
-                    )}
-                  </div>
-                </div>
-              ) : (
-                // TAB 2: SCHEMA CONTEXT REFERENCE
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    Click any column to insert it into your prompt:
-                  </div>
-
-                  {SCHEMA_TABLES.map((table) => {
-                    const isExpanded = expandedTables[table.name]
-                    return (
-                      <div
-                        key={table.name}
-                        style={{
-                          border: '1px solid var(--border-subtle)',
-                          borderRadius: '8px',
-                          backgroundColor: 'var(--bg-subtle)',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => toggleTableExpand(table.name)}
-                          style={{
-                            width: '100%',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '8px 10px',
-                            background: 'none',
-                            border: 'none',
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 700, color: 'var(--text-main)' }}>
-                              {table.name}
-                            </span>
-                          </div>
-                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--text-muted)' }}>
-                            {table.rows} rows
-                          </span>
-                        </button>
-
-                        {isExpanded && (
-                          <div style={{ padding: '6px 8px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-card)' }}>
-                            <p style={{ margin: '0 0 6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                              {table.description}
-                            </p>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                              {table.columns.map((col) => (
-                                <button
-                                  key={col.name}
-                                  type="button"
-                                  onClick={() => handleInsertColumn(table.name, col.name)}
-                                  title={`Insert ${table.name}.${col.name} into prompt`}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    padding: '4px 6px',
-                                    background: 'none',
-                                    border: 'none',
-                                    borderRadius: '4px',
-                                    cursor: 'pointer',
-                                    textAlign: 'left',
-                                  }}
-                                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-subtle)')}
-                                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                                >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                    {col.pk && (
-                                      <span className="studio-schema-pk">
-                                        PK
-                                      </span>
-                                    )}
-                                    {col.fk && (
-                                      <span className="studio-schema-fk">
-                                        FK
-                                      </span>
-                                    )}
-                                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11.5px', color: 'var(--text-main)' }}>
-                                      {col.name}
-                                    </span>
-                                  </div>
-                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--text-muted)' }}>
-                                    {col.type}
-                                  </span>
-                                </button>
-                              ))}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 700, color: 'var(--text-main)' }}>
+                                {table.name}
+                              </span>
                             </div>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          </aside>
-        </>,
-        document.body
-      )}
+                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--text-muted)' }}>
+                              {table.rows} rows
+                            </span>
+                          </button>
+
+                          {isExpanded && (
+                            <div style={{ padding: '6px 8px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-card)' }}>
+                              <p style={{ margin: '0 0 6px', fontSize: '11px', color: 'var(--text-muted)' }}>
+                                {table.description}
+                              </p>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                {table.columns.map((col) => (
+                                  <button
+                                    key={col.name}
+                                    type="button"
+                                    onClick={() => handleInsertColumn(table.name, col.name)}
+                                    title={`Insert ${table.name}.${col.name} into prompt`}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'space-between',
+                                      padding: '4px 6px',
+                                      background: 'none',
+                                      border: 'none',
+                                      borderRadius: '4px',
+                                      cursor: 'pointer',
+                                      textAlign: 'left',
+                                    }}
+                                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-subtle)')}
+                                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                                  >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                      {col.pk && (
+                                        <span className="studio-schema-pk">
+                                          PK
+                                        </span>
+                                      )}
+                                      {col.fk && (
+                                        <span className="studio-schema-fk">
+                                          FK
+                                        </span>
+                                      )}
+                                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11.5px', color: 'var(--text-main)' }}>
+                                        {col.name}
+                                      </span>
+                                    </div>
+                                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--text-muted)' }}>
+                                      {col.type}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </aside>
+          </>,
+          document.body
+        )}
 
       {/* ─── 4. SLIDE-OVER DRAWER: 6-GATE AST INSPECTOR (RIGHT) ─── */}
       {isAstDrawerOpen &&
@@ -1657,39 +1718,39 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
               aria-hidden="true"
             />
             <aside className="studio-drawer right" role="dialog" aria-modal="true" aria-label="SQL Safety Checks">
-            <div className="studio-drawer-header">
-              <h3 className="studio-drawer-title">SQL Safety Checks</h3>
-              <button
-                type="button"
-                className="studio-drawer-close-btn"
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  setIsAstDrawerOpen(false)
-                }}
-                title="Close safety checks drawer (Esc)"
-                aria-label="Close safety checks drawer"
-              >
-                <X size={15} />
-              </button>
-            </div>
+              <div className="studio-drawer-header">
+                <h3 className="studio-drawer-title">SQL Safety Checks</h3>
+                <button
+                  type="button"
+                  className="studio-drawer-close-btn"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setIsAstDrawerOpen(false)
+                  }}
+                  title="Close safety checks drawer (Esc)"
+                  aria-label="Close safety checks drawer"
+                >
+                  <X size={15} />
+                </button>
+              </div>
 
-            <div className="studio-drawer-body" style={{ padding: 0, overflow: 'hidden' }}>
-              <AstInspectorPanel
-                sql={activePreview?.sql_preview}
-                isValid={activePreview ? activePreview.validation.passed : true}
-                violations={activePreview?.validation.violations || []}
-                executionLatencyMs={activeResult?.execution_duration_ms ?? null}
-                queryRunId={activeRunId}
-                provider={activePreview?.provider || 'SQLGlot PostgreSQL Parser'}
-                assumptions={activePreview?.assumptions || []}
-                isExecuting={isLoading || Boolean(executingId)}
-              />
-            </div>
-          </aside>
-        </>,
-        document.body
-      )}
+              <div className="studio-drawer-body" style={{ padding: 0, overflow: 'hidden' }}>
+                <AstInspectorPanel
+                  sql={activePreview?.sql_preview}
+                  isValid={activePreview ? activePreview.validation.passed : true}
+                  violations={activePreview?.validation.violations || []}
+                  executionLatencyMs={activeResult?.execution_duration_ms ?? null}
+                  queryRunId={activeRunId}
+                  provider={activePreview?.provider || 'SQLGlot PostgreSQL Parser'}
+                  assumptions={activePreview?.assumptions || []}
+                  isExecuting={isLoading || Boolean(executingId)}
+                />
+              </div>
+            </aside>
+          </>,
+          document.body
+        )}
     </div>
   )
 }

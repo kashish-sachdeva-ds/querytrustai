@@ -170,13 +170,13 @@ export const AstSafetyStepper: React.FC<AstSafetyStepperProps> = ({
           const statusBorder = isFailed
             ? 'var(--color-status-error-dot)'
             : isPassed
-            ? 'var(--color-status-success-dot)'
-            : 'var(--color-border-subtle)'
+              ? 'var(--color-status-success-dot)'
+              : 'var(--color-border-subtle)'
           const statusBg = isFailed
             ? 'var(--color-status-error-bg)'
             : isPassed
-            ? 'var(--color-status-success-bg)'
-            : 'var(--color-raised)'
+              ? 'var(--color-status-success-bg)'
+              : 'var(--color-raised)'
 
           return (
             <div

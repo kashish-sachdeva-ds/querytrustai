@@ -194,3 +194,22 @@ def test_cte_shadow_pg_roles_blocked():
     assert any("prohibited because it shadows internal protected tables" in v or "not in the approved analytics allowlist" in v for v in res.violations)
 
 
+def test_telemetry_readings_allowed():
+    """Telemetry table is allowed for read-only SELECT analytics."""
+    sql = "SELECT d.asset_tag, t.temperature_c FROM telemetry_readings t JOIN devices d ON t.device_id = d.id WHERE t.temperature_c > 65 LIMIT 50;"
+    res = validate_and_sanitize_sql(sql)
+    assert res.is_valid is True
+    assert set(res.tables_referenced) == {"devices", "telemetry_readings"}
+
+
+def test_unbounded_cartesian_join_blocked():
+    """Comma joins or CROSS JOIN without ON/USING must be blocked."""
+    res_comma = validate_and_sanitize_sql("SELECT * FROM devices, sites;")
+    assert res_comma.is_valid is False
+    assert any("cartesian" in v.lower() for v in res_comma.violations)
+
+    res_cross = validate_and_sanitize_sql("SELECT * FROM devices CROSS JOIN sites;")
+    assert res_cross.is_valid is False
+    assert any("cartesian" in v.lower() for v in res_cross.violations)
+
+

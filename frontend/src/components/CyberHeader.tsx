@@ -87,62 +87,56 @@ export const CyberHeader: React.FC<CyberHeaderProps> = ({
 
   return (
     <header
-      className="sticky top-0 z-50 w-full h-16 flex items-start justify-center pointer-events-none"
+      className="sticky top-0 z-50 w-full h-16 flex items-stretch justify-center"
       role="banner"
     >
-      {/* Floating Glass Dock (morphs smoothly from full-bleed to centered capsule on scroll with 0 layout shift) */}
+      {/* Full-bleed frosted sticky bar: blocks text bleed-through and stays anchored on scroll */}
       <div
-        className={`pointer-events-auto relative flex items-center justify-between gap-3 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          scrolled
-            ? 'w-[calc(100%-20px)] sm:w-[calc(100%-32px)] max-w-6xl h-[54px] translate-y-2.5 rounded-2xl px-3.5 sm:px-5'
-            : 'w-full max-w-full h-16 translate-y-0 rounded-none px-4 sm:px-8'
+        className={`relative w-full flex items-center justify-between gap-3 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] px-4 sm:px-8 ${
+          scrolled ? 'h-[60px]' : 'h-16'
         }`}
         style={{
           backgroundColor: scrolled
-            ? 'color-mix(in srgb, var(--color-surface) 80%, transparent)'
+            ? 'color-mix(in srgb, var(--color-surface) 95%, transparent)'
             : 'color-mix(in srgb, var(--color-surface) 92%, transparent)',
-          backdropFilter: 'blur(18px) saturate(140%)',
-          WebkitBackdropFilter: 'blur(18px) saturate(140%)',
-          border: scrolled
-            ? '1px solid color-mix(in srgb, var(--color-border-strong) 38%, var(--color-border-subtle))'
-            : '1px solid transparent',
+          backdropFilter: 'blur(20px) saturate(165%)',
+          WebkitBackdropFilter: 'blur(20px) saturate(165%)',
           borderBottom: scrolled
-            ? '1px solid color-mix(in srgb, var(--color-border-strong) 38%, var(--color-border-subtle))'
+            ? '1px solid color-mix(in srgb, var(--color-accent) 32%, var(--color-border-subtle))'
             : '1px solid var(--color-border-subtle)',
           boxShadow: scrolled
-            ? 'inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 10%, transparent), 0 18px 42px -14px color-mix(in srgb, var(--color-text-primary) 26%, transparent)'
+            ? 'inset 0 1px 0 color-mix(in srgb, var(--color-accent) 22%, transparent), 0 14px 36px -14px color-mix(in srgb, var(--color-text-primary) 28%, transparent)'
             : 'inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 6%, transparent)',
         }}
       >
-        {/* Clipped background effects & scroll-progress hairline */}
+        {/* Clipped background effects & full-width scroll-progress hairline */}
         <div
           aria-hidden="true"
           className="absolute inset-0 overflow-hidden pointer-events-none"
-          style={{ borderRadius: 'inherit' }}
         >
-          {/* Subtle top radial accent sheen */}
+          {/* Ambient radial accent sheen — richer when scrolled for crisp separation */}
           <div
-            className="absolute inset-x-0 top-0 h-full opacity-55"
+            className="absolute inset-x-0 top-0 h-full transition-opacity duration-300"
             style={{
-              background:
-                'radial-gradient(60% 100% at 50% 0%, color-mix(in srgb, var(--color-accent) 11%, transparent), transparent 72%)',
+              opacity: scrolled ? 0.9 : 0.55,
+              background: scrolled
+                ? 'radial-gradient(65% 120% at 50% 0%, color-mix(in srgb, var(--color-accent) 18%, transparent), transparent 72%)'
+                : 'radial-gradient(60% 100% at 50% 0%, color-mix(in srgb, var(--color-accent) 11%, transparent), transparent 72%)',
             }}
           />
           {/* Scroll Reading Progress Hairline */}
           <motion.div
-            className="absolute bottom-0 left-0 right-0 h-[2px] origin-left"
+            className="absolute bottom-0 left-0 right-0 h-[2.5px] origin-left"
             style={{
               scaleX,
-              background: 'linear-gradient(90deg, var(--color-accent), var(--color-accent-link))',
+              background:
+                'linear-gradient(90deg, var(--color-accent), var(--color-accent-link), var(--color-status-success-dot))',
+              boxShadow: '0 0 12px color-mix(in srgb, var(--color-accent) 55%, transparent)',
             }}
           />
         </div>
 
-        <div
-          className={`relative z-10 w-full flex items-center justify-between gap-3 ${
-            scrolled ? '' : 'max-w-7xl mx-auto'
-          }`}
-        >
+        <div className="relative z-10 w-full max-w-7xl mx-auto flex items-center justify-between gap-3">
           {/* Left: Brand Identity + Read-Only Micro-Badge */}
           <div className="flex items-center gap-2.5 min-w-0">
             <motion.button
@@ -199,8 +193,12 @@ export const CyberHeader: React.FC<CyberHeaderProps> = ({
             aria-label="Landing Page Sections"
             className="hidden md:flex items-center gap-0.5 p-1 rounded-[11px]"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--color-raised) 76%, transparent)',
-              border: '1px solid var(--color-border-subtle)',
+              backgroundColor: scrolled
+                ? 'color-mix(in srgb, var(--color-raised) 92%, transparent)'
+                : 'color-mix(in srgb, var(--color-raised) 76%, transparent)',
+              border: scrolled
+                ? '1px solid color-mix(in srgb, var(--color-accent) 22%, var(--color-border-subtle))'
+                : '1px solid var(--color-border-subtle)',
               boxShadow: 'inset 0 1px 0 color-mix(in srgb, var(--color-text-primary) 4%, transparent)',
             }}
             onMouseLeave={() => setHoveredNav(null)}
@@ -230,10 +228,14 @@ export const CyberHeader: React.FC<CyberHeaderProps> = ({
                       transition={{ type: 'spring', stiffness: 460, damping: 34 }}
                       className="absolute inset-0 rounded-[8px]"
                       style={{
-                        backgroundColor: 'var(--color-surface)',
-                        border: '1px solid var(--color-border-subtle)',
+                        backgroundColor: isActive
+                          ? 'color-mix(in srgb, var(--color-accent-subtle) 85%, var(--color-surface))'
+                          : 'var(--color-surface)',
+                        border: isActive
+                          ? '1px solid var(--color-accent-border)'
+                          : '1px solid var(--color-border-subtle)',
                         boxShadow:
-                          '0 2px 8px -4px color-mix(in srgb, var(--color-text-primary) 18%, transparent)',
+                          '0 2px 10px -4px color-mix(in srgb, var(--color-accent) 28%, transparent)',
                         zIndex: 0,
                       }}
                     />
@@ -242,7 +244,8 @@ export const CyberHeader: React.FC<CyberHeaderProps> = ({
                     className="relative z-10 text-[10px] tracking-tight transition-colors"
                     style={{
                       fontFamily: 'var(--font-mono)',
-                      color: isActive ? 'var(--color-accent-link)' : 'var(--color-text-muted)',
+                      color:
+                        isActive || isHovered ? 'var(--color-accent-link)' : 'var(--color-text-muted)',
                     }}
                   >
                     {link.index}

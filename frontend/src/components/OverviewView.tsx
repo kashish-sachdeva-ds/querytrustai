@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext'
 import { ExplainButton } from './ExplainButton'
 import { HumanDate } from './HumanDate'
 import { GlobalFleetTelemetryMap } from './GlobalFleetTelemetryMap'
+import { ViewShimmerSkeleton } from './ViewShimmerSkeleton'
 import './OverviewView.css'
 
 interface OverviewViewProps {
@@ -188,13 +189,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onAskQuestion,
   onOpenDevice,
 }) => {
-  const { user, logout } = useAuth()
-  const [data, setData] = useState<DashboardSummaryResponse>(DEFAULT_OVERVIEW_DATA)
+  const { user, logout, isOfflineDemo } = useAuth()
+  const [data, setData] = useState<DashboardSummaryResponse | null>(() =>
+    isOfflineDemo ? DEFAULT_OVERVIEW_DATA : null
+  )
+  const [hasLoadedInitial, setHasLoadedInitial] = useState<boolean>(() => isOfflineDemo)
   const [activeSource, setActiveSource] = useState<ActiveDataSourceResponse | null>(null)
   const [dataHealth, setDataHealth] = useState<DataQualityRunSummary | null>(null)
   const [typeFormattingIssues, setTypeFormattingIssues] = useState<number | null>(null)
   const [question, setQuestion] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(() => !isOfflineDemo)
   const [error, setError] = useState<string | null>(null)
   const [lastUpdated, setLastUpdated] = useState('')
   const [activeBentoTab, setActiveBentoTab] = useState<'warranty' | 'severity'>('warranty')
@@ -233,6 +237,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const repairsTableRef = useRef<HTMLElement>(null)
 
   const loadData = async (forceRefresh = false) => {
+    if (isOfflineDemo) {
+      setData(DEFAULT_OVERVIEW_DATA)
+      setHasLoadedInitial(true)
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError(null)
     try {
@@ -287,6 +297,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       }
     } finally {
       setLoading(false)
+      setHasLoadedInitial(true)
     }
   }
 
@@ -479,6 +490,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     window.setTimeout(() => {
       repairsTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }, 60)
+  }
+
+  if (!hasLoadedInitial && !isOfflineDemo) {
+    return <ViewShimmerSkeleton title="Loading workspace overview..." />
   }
 
   return (

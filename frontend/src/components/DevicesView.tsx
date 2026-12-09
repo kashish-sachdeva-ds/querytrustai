@@ -30,6 +30,7 @@ import {
   fetchSites,
   fetchActiveDataSource,
 } from '../api/client'
+import { useAuth } from '../context/AuthContext'
 import { withLayoutTransition } from '../motion'
 import { readUrlParam, replaceUrlParams } from '../urlState'
 import { ExplainButton } from './ExplainButton'
@@ -37,6 +38,7 @@ import { PageHeader } from './PageHeader'
 import { HumanDate } from './HumanDate'
 import { DeviceDetailDrawer } from './DeviceDetailDrawer'
 import { InteractiveErdCanvas } from './InteractiveErdCanvas'
+import { ViewShimmerSkeleton } from './ViewShimmerSkeleton'
 import './DevicesView.css'
 
 function renderDeviceTypeIcon(deviceType?: string) {
@@ -147,7 +149,9 @@ export const getWarrantyStatus = (expiryDateStr?: string | null): WarrantyStatus
 type QuickFilterKey = 'all' | 'active' | 'offline' | 'warranty_soon' | 'open_incidents' | 'needs_data_fix'
 
 export const DevicesView: React.FC<DevicesViewProps> = ({ onAskQuestion }) => {
+  const { isOfflineDemo } = useAuth()
   const initialUrlState = readDeviceUrlState()
+  const [initialSourceReady, setInitialSourceReady] = useState<boolean>(() => isOfflineDemo)
   const [devices, setDevices] = useState<DeviceSummary[]>([])
   const [sites, setSites] = useState<SiteSummary[]>([])
   const [total, setTotal] = useState<number>(0)
@@ -198,6 +202,7 @@ export const DevicesView: React.FC<DevicesViewProps> = ({ onAskQuestion }) => {
         }
       })
       .catch(() => {})
+      .finally(() => setInitialSourceReady(true))
   }, [])
 
   // Global shortcut '/' to focus search input
@@ -424,6 +429,10 @@ export const DevicesView: React.FC<DevicesViewProps> = ({ onAskQuestion }) => {
   const activeTableDetail =
     schemaTables.find((t) => t.table_name === (selectedSchemaTable || schemaTables[0]?.table_name)) ||
     schemaTables[0]
+
+  if (!initialSourceReady && !isOfflineDemo) {
+    return <ViewShimmerSkeleton title="Loading Data Catalog..." />
+  }
 
   return (
     <div className="devices-view-container">

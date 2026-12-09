@@ -29,6 +29,7 @@ import { readUrlParam, replaceUrlParams } from '../urlState'
 import { ExplainButton } from './ExplainButton'
 import { PageHeader } from './PageHeader'
 import { HumanDate } from './HumanDate'
+import { ViewShimmerSkeleton } from './ViewShimmerSkeleton'
 import './DataQualityView.css'
 
 interface DataQualityViewProps {
@@ -190,11 +191,18 @@ const INITIAL_DATA_QUALITY_FINDINGS: DataQualityFindingItem[] = [
 ]
 
 export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion }) => {
-  const { user } = useAuth()
-  const [summary, setSummary] = useState<DataQualityRunSummary | null>(INITIAL_DATA_QUALITY_SUMMARY)
-  const [findings, setFindings] = useState<DataQualityFindingItem[]>(INITIAL_DATA_QUALITY_FINDINGS)
-  const [totalFindings, setTotalFindings] = useState(INITIAL_DATA_QUALITY_FINDINGS.length)
+  const { user, isOfflineDemo } = useAuth()
+  const [summary, setSummary] = useState<DataQualityRunSummary | null>(() =>
+    isOfflineDemo ? INITIAL_DATA_QUALITY_SUMMARY : null
+  )
+  const [findings, setFindings] = useState<DataQualityFindingItem[]>(() =>
+    isOfflineDemo ? INITIAL_DATA_QUALITY_FINDINGS : []
+  )
+  const [totalFindings, setTotalFindings] = useState<number>(() =>
+    isOfflineDemo ? INITIAL_DATA_QUALITY_FINDINGS.length : 0
+  )
   const [activeSource, setActiveSource] = useState<ActiveDataSourceResponse | null>(null)
+  const [initialReady, setInitialReady] = useState<boolean>(() => isOfflineDemo)
   const [isLoading, setIsLoading] = useState(false)
   const [isRunningProfile, setIsRunningProfile] = useState(false)
   const [scanProgress, setScanProgress] = useState(0)
@@ -221,6 +229,13 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
   const isFleetDataHealthAvailable = !isUnconfigured && !isCustomExternal && (summary?.total_records_analyzed ?? 0) > 0
 
   const loadData = async () => {
+    if (isOfflineDemo) {
+      setSummary(INITIAL_DATA_QUALITY_SUMMARY)
+      setFindings(INITIAL_DATA_QUALITY_FINDINGS)
+      setTotalFindings(INITIAL_DATA_QUALITY_FINDINGS.length)
+      setInitialReady(true)
+      return
+    }
     setErrorMessage(null)
     try {
       const [sum, activeSrc] = await Promise.all([
@@ -244,7 +259,10 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
     } catch (err: any) {
       console.warn('Data quality live sync fallback:', err)
     } finally {
-      withLayoutTransition(() => setIsLoading(false))
+      withLayoutTransition(() => {
+        setIsLoading(false)
+        setInitialReady(true)
+      })
     }
   }
 
@@ -335,6 +353,10 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
     navigator.clipboard.writeText(sql)
     setCopiedSqlRuleId(ruleId)
     setTimeout(() => setCopiedSqlRuleId(null), 2000)
+  }
+
+  if (!initialReady && !isOfflineDemo) {
+    return <ViewShimmerSkeleton title="Loading Data Health..." />
   }
 
   return (

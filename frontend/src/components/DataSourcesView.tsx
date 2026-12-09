@@ -30,6 +30,7 @@ import { useAuth } from '../context/AuthContext'
 import { PageHeader } from './PageHeader'
 import { ExplainButton } from './ExplainButton'
 import { DualRoleTopologyPanel } from './DualRoleTopologyPanel'
+import { ViewShimmerSkeleton } from './ViewShimmerSkeleton'
 
 export const DataSourcesView: React.FC = () => {
   const { user } = useAuth()
@@ -268,6 +269,10 @@ export const DataSourcesView: React.FC = () => {
     } finally {
       setActionLoading(false)
     }
+  }
+
+  if (loading && !activeSource) {
+    return <ViewShimmerSkeleton title="Loading Sources & Kernel..." />
   }
 
   return (

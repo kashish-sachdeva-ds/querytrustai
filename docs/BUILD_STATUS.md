@@ -1,7 +1,22 @@
 # QueryTrust AI — Build Status
 
 **Last updated:** 2026-12-09  
-**Current milestone:** 68 — External Database Overview Metrics & Cache Invalidation  
+**Current milestone:** 69 — Workspace Isolation Polish, Role-Switch Auth, Guardrails Layout & Zero-Flash Loading  
+**Overall status:** Eliminated synthetic fleet leakage across unconfigured/external workspaces, fixed role-switcher auth fallback, refined landing Guardrails & onboarding UX, and removed the 1-second initial demo-data flash across all workbench views:
+1. ✅ **Zero-Flash Shimmer Loading (`OverviewView.tsx`, `AskDataView.tsx`, `DataQualityView.tsx`, `AnomalyMonitorView.tsx`, `DevicesView.tsx`, `DataSourcesView.tsx`):**
+   - Replaced pre-populated demo `useState` defaults (`5,000` fleet KPIs, 10-row sample preview table, `87.4%` Data Health, `375` anomalies) with `ViewShimmerSkeleton` until live workspace API requests resolve (preserving instant defaults strictly for `isOfflineDemo`).
+2. ✅ **Unconfigured & External Workspace Isolation (`Sidebar.tsx`, `DataSourcesView.tsx`, `DualRoleTopologyPanel.tsx`, `DataQualityView.tsx`, `AnomalyMonitorView.tsx`, `DevicesView.tsx`, `OverviewView.css`):**
+   - Stopped leaking sandbox `4 tables`, `6` Data Health findings, `375` Anomalies, and `30,000` row claims in brand-new or non-fleet external workspaces; added tokenized two-card onboarding styling in `OverviewView.css`.
+3. ✅ **Live Auth on Role Switch & Refresh Signals (`Header.tsx`, `DataSourcesView.tsx`, `AskDataView.tsx`):**
+   - Updated `handleSwitchDemoRole` to log in against the backend first (`login()`) before falling back to `enterDemoMode`, and added `querytrust:refresh-data-source` / `querytrust:refresh-overview` sync across views.
+4. ✅ **Landing Guardrails Card Alignment (`AttackDefenseMatrix.tsx`):**
+   - Removed `m-0` margin collapse inside `space-y-4`, enabled `items-stretch` equal-height alignment, and added the 3-column defense metadata footer.
+5. ✅ **Verification:**
+   - `npm --prefix frontend run lint:hex`: `[PASS]` (`Component Hex Count: 0`, `Token Files Hex Count: 223`).
+   - `npm --prefix frontend run lint`: `Found 0 warnings and 0 errors` (`oxlint`, 87 files).
+   - `npm --prefix frontend run build`: `tsc -b && vite build` passed cleanly (`✓ built in 14.28s`, 2,471 modules).
+
+**Previous milestone:** 68 — External Database Overview Metrics & Cache Invalidation  
 **Overall status:** Updated Overview (`/api/v1/dashboard/summary` and `OverviewView.tsx`) so connecting an external non-fleet PostgreSQL database replaces the hardcoded/sandbox 5,000-device fleet metrics with live introspected database stats:
 1. ✅ **Dashboard Summary Backend (`backend/app/schemas/dashboard.py`, `backend/app/api/v1/dashboard.py`):**
    - Added `ExternalTableSummary`, `ExternalSourceSummary`, `mode`, and `external_summary` fields to `DashboardSummaryResponse` while keeping all existing fleet fields intact for Fleet Sandbox and fleet-replica connections.

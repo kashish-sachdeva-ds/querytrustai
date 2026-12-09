@@ -41,6 +41,7 @@ import { useAuth } from '../context/AuthContext'
 import { HumanDate } from './HumanDate'
 import { AstInspectorPanel } from './AstInspectorPanel'
 import { VirtualizedResultsGrid } from './VirtualizedResultsGrid'
+import { ViewShimmerSkeleton } from './ViewShimmerSkeleton'
 import './AskDataView.css'
 
 interface MessageItem {
@@ -384,18 +385,23 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
   const [isLoading, setIsLoading] = useState(false)
   const [executingId, setExecutingId] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [resultsMap, setResultsMap] = useState<Record<string, ExecuteResponse>>({
-    'run-init-governed-default': DEFAULT_RESULT,
-  })
+  const [resultsMap, setResultsMap] = useState<Record<string, ExecuteResponse>>(() =>
+    isOfflineDemo ? { 'run-init-governed-default': DEFAULT_RESULT } : {}
+  )
   const [feedbackMap, setFeedbackMap] = useState<Record<string, boolean>>({})
-  const [focusedRunId, setFocusedRunId] = useState<string | null>('run-init-governed-default')
+  const [focusedRunId, setFocusedRunId] = useState<string | null>(() =>
+    isOfflineDemo ? 'run-init-governed-default' : null
+  )
 
   // Sessions and Chat State
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
-  const [messages, setMessages] = useState<MessageItem[]>(DEFAULT_INITIAL_MESSAGES)
+  const [messages, setMessages] = useState<MessageItem[]>(() =>
+    isOfflineDemo ? DEFAULT_INITIAL_MESSAGES : []
+  )
   const [sessionSearchTerm, setSessionSearchTerm] = useState('')
   const [activeDataSource, setActiveDataSource] = useState<ActiveDataSourceResponse | null>(null)
+  const [schemaReady, setSchemaReady] = useState<boolean>(() => isOfflineDemo)
 
   // UI Drawers & Disclosures (Clean & Uncrowded)
   const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState(false)
@@ -481,7 +487,13 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
             setActiveDataSource(ds)
             const lowerTables = new Set((ds.tables || []).map((t) => t.toLowerCase()))
             const isFleet = lowerTables.has('devices') && lowerTables.has('sites') && lowerTables.has('service_events')
-            if ((ds.mode === 'connected' && !isFleet) || ds.mode === 'unconfigured') {
+            if (ds.mode === 'sandbox' || (ds.mode === 'connected' && isFleet)) {
+              setMessages((prev) => (prev.length === 0 ? DEFAULT_INITIAL_MESSAGES : prev))
+              setResultsMap((prev) =>
+                Object.keys(prev).length === 0 ? { 'run-init-governed-default': DEFAULT_RESULT } : prev
+              )
+              setFocusedRunId((prev) => prev || 'run-init-governed-default')
+            } else {
               setMessages((prev) =>
                 prev.length === 2 && prev[0]?.id === 'msg-default-1' ? [] : prev
               )
@@ -489,6 +501,9 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
             }
           })
           .catch(() => {})
+          .finally(() => setSchemaReady(true))
+      } else {
+        setSchemaReady(true)
       }
     }
 
@@ -846,6 +861,10 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
     const term = sessionSearchTerm.toLowerCase()
     return sessions.filter((s) => s.title.toLowerCase().includes(term))
   }, [sessions, sessionSearchTerm])
+
+  if (!schemaReady && !isOfflineDemo) {
+    return <ViewShimmerSkeleton title="Loading Query Studio..." />
+  }
 
   return (
     <div className="ask-studio-root">

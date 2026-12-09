@@ -27,6 +27,7 @@ import { ExplainButton } from './ExplainButton'
 import { PageHeader } from './PageHeader'
 import { HumanDate } from './HumanDate'
 import { DeviceDetailDrawer } from './DeviceDetailDrawer'
+import { ViewShimmerSkeleton } from './ViewShimmerSkeleton'
 
 interface AnomalyMonitorViewProps {
   onOpenDevice: (deviceId: number) => void
@@ -144,13 +145,20 @@ const INITIAL_SCAN_RESPONSE: AnomalyScanResponse = {
 }
 
 export const AnomalyMonitorView: React.FC<AnomalyMonitorViewProps> = ({ onOpenDevice }) => {
-  const { user } = useAuth()
+  const { user, isOfflineDemo } = useAuth()
   const { mode: viewMode } = useTheme()
   const [modelMeta, setModelMeta] = useState<ModelMetadataResponse | null>(null)
-  const [scanResult, setScanResult] = useState<AnomalyScanResponse | null>(INITIAL_SCAN_RESPONSE)
-  const [anomalies, setAnomalies] = useState<AnomalyItem[]>(INITIAL_ANOMALIES)
-  const [allScanAnomalies, setAllScanAnomalies] = useState<AnomalyItem[]>(INITIAL_ANOMALIES)
+  const [scanResult, setScanResult] = useState<AnomalyScanResponse | null>(() =>
+    isOfflineDemo ? INITIAL_SCAN_RESPONSE : null
+  )
+  const [anomalies, setAnomalies] = useState<AnomalyItem[]>(() =>
+    isOfflineDemo ? INITIAL_ANOMALIES : []
+  )
+  const [allScanAnomalies, setAllScanAnomalies] = useState<AnomalyItem[]>(() =>
+    isOfflineDemo ? INITIAL_ANOMALIES : []
+  )
   const [activeSource, setActiveSource] = useState<ActiveDataSourceResponse | null>(null)
+  const [initialReady, setInitialReady] = useState<boolean>(() => isOfflineDemo)
   const [_isLoadingMeta, setIsLoadingMeta] = useState(false)
   const [isScanning, setIsScanning] = useState(false)
   const [isTraining, setIsTraining] = useState(false)
@@ -172,6 +180,13 @@ export const AnomalyMonitorView: React.FC<AnomalyMonitorViewProps> = ({ onOpenDe
     !(lowerTables.has('devices') && lowerTables.has('sites') && lowerTables.has('service_events'))
 
   const loadInitialData = async () => {
+    if (isOfflineDemo) {
+      setScanResult(INITIAL_SCAN_RESPONSE)
+      setAllScanAnomalies(INITIAL_ANOMALIES)
+      setAnomalies(INITIAL_ANOMALIES)
+      setInitialReady(true)
+      return
+    }
     setIsLoadingMeta(viewMode === 'expert')
     setErrorMessage(null)
     try {
@@ -204,6 +219,7 @@ export const AnomalyMonitorView: React.FC<AnomalyMonitorViewProps> = ({ onOpenDe
       console.warn('Anomaly detection sync fallback:', err)
     } finally {
       setIsLoadingMeta(false)
+      setInitialReady(true)
     }
   }
 
@@ -322,6 +338,10 @@ export const AnomalyMonitorView: React.FC<AnomalyMonitorViewProps> = ({ onOpenDe
       (a, b) => b.primary.anomaly_score - a.primary.anomaly_score
     )
   }, [displayedAnomalies])
+
+  if (!initialReady && !isOfflineDemo) {
+    return <ViewShimmerSkeleton title="Loading Telemetry Anomalies..." />
+  }
 
   return (
     <div className="view-container" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>

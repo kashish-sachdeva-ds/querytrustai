@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { CheckCircle2, XCircle, ArrowUpRight, Database } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 
@@ -42,13 +42,31 @@ const handleSpotlightMove = (e: React.PointerEvent<HTMLDivElement>) => {
   e.currentTarget.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`)
 }
 
+const AST_STAGE_LABELS = ['Single', 'SELECT', 'Tables', 'Schema', 'Funcs', 'LIMIT'] as const
+
 export const HeroVisualStage: React.FC<HeroVisualStageProps> = ({ onOpenStudio }) => {
   const [scenarioKey, setScenarioKey] = useState<'safe' | 'blocked'>('safe')
+  const [userInteracted, setUserInteracted] = useState(false)
   const current = PREVIEW_SCENARIOS[scenarioKey]
+
+  // Gentle auto-demonstration toggle between Safe query & Blocked DDL until user clicks manually
+  useEffect(() => {
+    if (userInteracted) return
+    const timer = window.setInterval(() => {
+      setScenarioKey((prev) => (prev === 'safe' ? 'blocked' : 'safe'))
+    }, 5200)
+    return () => window.clearInterval(timer)
+  }, [userInteracted])
+
+  const handleSelectScenario = (key: 'safe' | 'blocked') => {
+    setUserInteracted(true)
+    setScenarioKey(key)
+  }
 
   return (
     <motion.div
       onPointerMove={handleSpotlightMove}
+      whileHover={{ y: -3 }}
       animate={
         scenarioKey === 'blocked'
           ? { x: [0, -5, 5, -3, 3, 0] }
@@ -69,6 +87,7 @@ export const HeroVisualStage: React.FC<HeroVisualStageProps> = ({ onOpenStudio }
         }}
       >
         <div className="flex items-center gap-2">
+          <span className="landing-live-dot" aria-hidden="true" />
           <Database size={14} style={{ color: 'var(--color-accent-link)' }} />
           <span
             className="text-xs font-medium"
@@ -92,7 +111,7 @@ export const HeroVisualStage: React.FC<HeroVisualStageProps> = ({ onOpenStudio }
               <button
                 key={key}
                 type="button"
-                onClick={() => setScenarioKey(key)}
+                onClick={() => handleSelectScenario(key)}
                 className="relative px-2.5 py-1 rounded-[6px] text-[11.5px] font-medium cursor-pointer"
                 style={{
                   color: active
@@ -142,8 +161,15 @@ export const HeroVisualStage: React.FC<HeroVisualStageProps> = ({ onOpenStudio }
               border: '1px solid var(--color-border-subtle)',
             }}
           >
-            <span className="text-[13px] font-medium" style={{ color: 'var(--color-text-primary)' }}>
-              {current.question}
+            <span className="text-[13px] font-medium flex items-center gap-1" style={{ color: 'var(--color-text-primary)' }}>
+              <span>{current.question}</span>
+              <motion.span
+                aria-hidden="true"
+                className="inline-block w-[2px] h-3.5 rounded-full"
+                style={{ backgroundColor: 'var(--color-accent)' }}
+                animate={{ opacity: [1, 0, 1] }}
+                transition={{ duration: 1.05, repeat: Infinity, ease: 'linear' }}
+              />
             </span>
             <motion.span
               initial={{ scale: 0.88, opacity: 0 }}
@@ -167,18 +193,57 @@ export const HeroVisualStage: React.FC<HeroVisualStageProps> = ({ onOpenStudio }
             </motion.span>
           </div>
 
-          {/* Single-line Validation Summary */}
-          <div
-            className="flex items-center justify-between text-[11.5px] px-1"
-            style={{
-              color:
-                current.status === 'PASSED'
-                  ? 'var(--color-status-success-text)'
-                  : 'var(--color-status-error-text)',
-              fontFamily: 'var(--font-mono)',
-            }}
-          >
-            <span>{current.summary}</span>
+          {/* Single-line Validation Summary + Staggered 6-Gate AST Pills */}
+          <div className="space-y-2">
+            <div
+              className="flex items-center justify-between text-[11.5px] px-1"
+              style={{
+                color:
+                  current.status === 'PASSED'
+                    ? 'var(--color-status-success-text)'
+                    : 'var(--color-status-error-text)',
+                fontFamily: 'var(--font-mono)',
+              }}
+            >
+              <span>{current.summary}</span>
+            </div>
+            <div className="grid grid-cols-6 gap-1.5">
+              {AST_STAGE_LABELS.map((gate, idx) => {
+                const isBlockedGate = current.status === 'BLOCKED' && idx === 0
+                const isSkippedGate = current.status === 'BLOCKED' && idx > 0
+                return (
+                  <motion.div
+                    key={`${scenarioKey}-${gate}`}
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.22, delay: idx * 0.045, ease: EASE_EXPO }}
+                    className="px-1.5 py-1 rounded-[5px] text-center text-[10px] font-medium truncate"
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      backgroundColor: isBlockedGate
+                        ? 'var(--color-status-error-bg)'
+                        : isSkippedGate
+                          ? 'var(--color-raised)'
+                          : 'var(--color-status-success-bg)',
+                      color: isBlockedGate
+                        ? 'var(--color-status-error-text)'
+                        : isSkippedGate
+                          ? 'var(--color-text-muted)'
+                          : 'var(--color-status-success-text)',
+                      border: `1px solid ${
+                        isBlockedGate
+                          ? 'var(--color-status-error-dot)'
+                          : isSkippedGate
+                            ? 'var(--color-border-subtle)'
+                            : 'color-mix(in srgb, var(--color-status-success-dot) 30%, transparent)'
+                      }`,
+                    }}
+                  >
+                    {gate}
+                  </motion.div>
+                )
+              })}
+            </div>
           </div>
 
           {/* SQL Output */}

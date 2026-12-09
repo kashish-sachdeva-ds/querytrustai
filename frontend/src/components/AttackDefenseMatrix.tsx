@@ -104,12 +104,16 @@ export const AttackDefenseMatrix: React.FC = () => {
         >
           {/* Vector List with gliding active indicator */}
           <div className="lg:col-span-5 flex flex-col gap-2.5">
-            {THREAT_VECTORS.map((threat) => {
+            {THREAT_VECTORS.map((threat, idx) => {
               const selected = threat.id === activeThreat.id
               return (
                 <motion.button
                   key={threat.id}
                   type="button"
+                  initial={{ opacity: 0, x: -12 }}
+                  whileInView={{ opacity: 1, x: 0 }}
+                  viewport={{ once: true, amount: 0.2 }}
+                  transition={{ duration: 0.35, delay: idx * 0.05, ease: EASE_EXPO }}
                   whileHover={{ x: selected ? 0 : 3 }}
                   whileTap={{ scale: 0.99 }}
                   onClick={() => setSelectedThreatId(threat.id)}
@@ -184,6 +188,13 @@ export const AttackDefenseMatrix: React.FC = () => {
                         fontFamily: 'var(--font-mono)',
                       }}
                     >
+                      <motion.span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ backgroundColor: 'var(--color-status-error-dot)' }}
+                        animate={{ scale: [1, 1.45, 1], opacity: [1, 0.35, 1] }}
+                        transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                      />
                       <ShieldAlert size={12} />
                       <span>Blocked</span>
                     </motion.span>

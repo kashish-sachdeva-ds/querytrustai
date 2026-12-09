@@ -47,6 +47,23 @@ export const ArchitecturalMonoliths: React.FC = () => {
           </p>
         </motion.div>
 
+        {/* Continuous animated data-flow pipeline track */}
+        <div
+          className="hidden lg:block relative h-[2px] mb-6 rounded-full overflow-hidden"
+          style={{ backgroundColor: 'var(--color-border-subtle)' }}
+          aria-hidden="true"
+        >
+          <motion.div
+            className="absolute top-0 bottom-0 w-44 rounded-full"
+            style={{
+              background:
+                'linear-gradient(90deg, transparent, var(--color-accent), var(--color-status-success-dot), transparent)',
+            }}
+            animate={{ x: ['-15%', '760%'] }}
+            transition={{ duration: 3.8, repeat: Infinity, ease: 'easeInOut', repeatDelay: 0.4 }}
+          />
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {/* Layer 1 */}
           <motion.div

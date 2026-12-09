@@ -27,6 +27,38 @@ export const HeroCinematicBackground: React.FC = () => {
       {/* Crisp architectural grid masked radially */}
       <div className="landing-hero-grid absolute inset-0 opacity-75" />
 
+      {/* Horizontal telemetry scan beam sweeping across grid */}
+      <motion.div
+        className="absolute inset-x-0 h-[1px]"
+        style={{
+          background:
+            'linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--color-accent) 45%, transparent) 50%, transparent 100%)',
+        }}
+        animate={{ y: [0, 560], opacity: [0, 0.75, 0] }}
+        transition={{
+          duration: 7,
+          repeat: Infinity,
+          ease: 'easeInOut',
+          repeatDelay: 1.5,
+        }}
+      />
+
+      {/* Vertical telemetry scan beam sweeping left to right */}
+      <motion.div
+        className="hidden md:block absolute inset-y-0 w-[1px]"
+        style={{
+          background:
+            'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--color-status-success-dot) 38%, transparent) 50%, transparent 100%)',
+        }}
+        animate={{ x: [120, 1320], opacity: [0, 0.6, 0] }}
+        transition={{
+          duration: 10,
+          repeat: Infinity,
+          ease: 'easeInOut',
+          repeatDelay: 2,
+        }}
+      />
+
       {/* Top atmospheric zenith wash */}
       <div
         className="absolute inset-x-0 top-0 h-[460px]"

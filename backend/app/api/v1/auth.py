@@ -143,6 +143,20 @@ def register(
     if existing:
         # Check if this user was provisioned via an approved Access Request with the initial temporary password
         if settings.DEFAULT_TEMP_PASSWORD and verify_password(settings.DEFAULT_TEMP_PASSWORD, existing.password_hash):
+            colliding_workspace = (
+                db.query(User)
+                .filter(
+                    func.lower(User.workspace_name) == clean_workspace.lower(),
+                    User.id != existing.id,
+                )
+                .first()
+            )
+            if colliding_workspace:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Workspace '{clean_workspace}' already exists. Please use 'Join Team' or pick a unique workspace name.",
+                )
+
             existing.display_name = request.full_name.strip() or existing.display_name
             existing.password_hash = get_password_hash(request.password)
             existing.workspace_name = clean_workspace or existing.workspace_name
@@ -181,16 +195,20 @@ def register(
             detail=f"An account with this email address ({clean_email}) already exists. Please sign in instead.",
         )
 
-    # Determine role: first user in workspace gets admin, others get capped role
+    # Prevent silently joining/downgrading when a workspace name already exists
     workspace_exists = (
         db.query(User)
         .filter(func.lower(User.workspace_name) == clean_workspace.lower())
         .first()
     )
     if workspace_exists:
-        effective_role = request.role if request.role in ("analyst", "viewer") else "analyst"
-    else:
-        effective_role = request.role or "admin"
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Workspace '{clean_workspace}' already exists. Switch to 'Join Team' to join it, or choose a unique workspace name.",
+        )
+
+    # First user creating a new workspace defaults to admin
+    effective_role = request.role or "admin"
 
     hashed = get_password_hash(request.password)
     new_user = User(
@@ -265,12 +283,28 @@ def join_workspace(
     # 2. Check if user already exists
     existing = db.query(User).filter(func.lower(User.email) == clean_email).first()
     if existing:
-        # If user was pre-provisioned with temporary password, claim their account!
-        if settings.DEFAULT_TEMP_PASSWORD and verify_password(settings.DEFAULT_TEMP_PASSWORD, existing.password_hash):
+        # If user was pre-provisioned with temporary password for this workspace (or approved request), claim their account
+        approved_for_target = (
+            db.query(AccessRequest)
+            .filter(
+                func.lower(AccessRequest.email) == clean_email,
+                AccessRequest.status == "approved",
+                AccessRequest.company.ilike(canonical_workspace_name),
+            )
+            .first()
+        )
+        same_invited_workspace = (
+            (existing.workspace_name or "").strip().lower() == canonical_workspace_name.lower()
+        )
+        if (
+            settings.DEFAULT_TEMP_PASSWORD
+            and verify_password(settings.DEFAULT_TEMP_PASSWORD, existing.password_hash)
+            and (same_invited_workspace or approved_for_target)
+        ):
             existing.display_name = request.full_name.strip() or existing.display_name
             existing.password_hash = get_password_hash(request.password)
             existing.workspace_name = canonical_workspace_name
-            existing.role = request.role or existing.role or "analyst"
+            existing.role = existing.role if existing.role in ("analyst", "viewer") else (request.role or "analyst")
             existing.is_active = True
             db.commit()
             db.refresh(existing)
@@ -312,6 +346,7 @@ def join_workspace(
         .filter(
             func.lower(AccessRequest.email) == clean_email,
             AccessRequest.status == "approved",
+            AccessRequest.company.ilike(canonical_workspace_name),
         )
         .first()
     )

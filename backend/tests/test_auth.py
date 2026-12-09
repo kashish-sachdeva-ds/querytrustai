@@ -485,4 +485,45 @@ def test_rate_limiter_sliding_window():
     assert allowed_post_reset is True
 
 
+def test_create_workspace_grants_admin_and_blocks_duplicate_workspace(client, db_session):
+    """Creating a new workspace defaults the creator to admin and rejects duplicate workspace names."""
+    from app.models.user import User
+
+    ws_name = "Orion Telemetry Group"
+    creator_email = "founder@orion-tele.com"
+    second_email = "second@orion-tele.com"
+
+    db_session.query(User).filter(User.email.in_([creator_email, second_email])).delete()
+    db_session.commit()
+
+    try:
+        resp = client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "Orion Founder",
+                "email": creator_email,
+                "password": "FounderPass123!",
+                "workspace_name": ws_name,
+            },
+        )
+        assert resp.status_code == 201
+        assert resp.json()["user"]["role"] == "admin"
+
+        dup_ws = client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "Second User",
+                "email": second_email,
+                "password": "SecondPass123!",
+                "workspace_name": ws_name,
+                "role": "admin",
+            },
+        )
+        assert dup_ws.status_code == 409
+        assert "already exists" in dup_ws.json()["detail"].lower()
+    finally:
+        db_session.query(User).filter(User.email.in_([creator_email, second_email])).delete()
+        db_session.commit()
+
+
 

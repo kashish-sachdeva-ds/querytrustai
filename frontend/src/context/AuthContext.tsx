@@ -267,6 +267,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setConnectionState('connected')
       try {
         localStorage.setItem(CACHED_USER_KEY, JSON.stringify(me))
+        localStorage.removeItem(DEMO_MODE_FLAG)
       } catch {}
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Registration failed'
@@ -284,6 +285,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setConnectionState('connected')
       try {
         localStorage.setItem(CACHED_USER_KEY, JSON.stringify(me))
+        localStorage.removeItem(DEMO_MODE_FLAG)
       } catch {}
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Joining workspace failed'

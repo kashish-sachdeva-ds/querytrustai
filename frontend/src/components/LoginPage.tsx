@@ -107,6 +107,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToLanding }) => {
   } | null>(null)
 
   const registerPasswordStrength = calculatePasswordStrength(registerValues.password)
+  const joinPasswordStrength = calculatePasswordStrength(joinValues.password)
 
   // Auto-detect invite link with ?join=WorkspaceName
   useEffect(() => {
@@ -461,8 +462,27 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToLanding }) => {
                 placeholder="••••••••••••"
                 className="w-full h-9 px-3 rounded-[var(--radius-control)] border border-[var(--color-border-subtle)] bg-[var(--color-raised)] text-xs text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none"
               />
+              <PasswordStrengthMeter strength={joinPasswordStrength} passwordLength={joinValues.password.length} />
               {joinErrors.password && <p className="text-[11px] text-[var(--color-status-error-text)] mt-1">{joinErrors.password}</p>}
             </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">Team Role</label>
+              <select
+                value={joinValues.role}
+                onChange={(e) =>
+                  setJoinValues((prev) => ({ ...prev, role: e.target.value as 'analyst' | 'viewer' }))
+                }
+                className="w-full h-9 px-3 rounded-[var(--radius-control)] border border-[var(--color-border-subtle)] bg-[var(--color-raised)] text-xs text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none"
+              >
+                <option value="analyst">Analyst (Query Studio &amp; Diagnostics)</option>
+                <option value="viewer">Viewer (Read-Only Answers &amp; Charts)</option>
+              </select>
+            </div>
+
+            <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed">
+              Matching company domains join immediately. Personal emails require an Admin invitation in People &amp; Access.
+            </p>
 
             <button
               type="submit"
@@ -523,7 +543,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onBackToLanding }) => {
                 className="w-full h-9 px-3 rounded-[var(--radius-control)] border border-[var(--color-border-subtle)] bg-[var(--color-raised)] text-xs text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none"
               />
               <PasswordStrengthMeter strength={registerPasswordStrength} passwordLength={registerValues.password.length} />
+              {registerErrors.password && <p className="text-[11px] text-[var(--color-status-error-text)] mt-1">{registerErrors.password}</p>}
             </div>
+
+            <p className="text-[11px] text-[var(--color-text-muted)] leading-relaxed">
+              Workspace creators are automatically assigned the <strong className="text-[var(--color-text-secondary)]">Admin</strong> role.
+            </p>
 
             <button
               type="submit"

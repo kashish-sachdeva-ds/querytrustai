@@ -483,7 +483,7 @@ export async function apiRegister(payload: RegisterPayload): Promise<LoginRespon
       password: cleanPassword,
       full_name: cleanName,
       workspace_name: cleanWorkspace,
-      role: payload.role || 'analyst',
+      role: payload.role || 'admin',
     }),
     credentials: 'same-origin',
   })
@@ -526,7 +526,7 @@ export async function apiJoinWorkspace(payload: JoinWorkspacePayload): Promise<L
       password: cleanPassword,
       full_name: cleanName,
       workspace_name: cleanWorkspace,
-      role: payload.role || 'analyst',
+      role: payload.role || 'admin',
     }),
     credentials: 'same-origin',
   })
@@ -679,7 +679,6 @@ export async function apiInviteMember(payload: InviteMemberPayload): Promise<Use
       email: cleanEmail,
       full_name: cleanName,
       role: payload.role || 'analyst',
-      temporary_password: payload.temporary_password || 'WelcomePass123!',
     }),
   })
 

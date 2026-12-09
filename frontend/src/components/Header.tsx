@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
 import type { ActiveTab } from './Sidebar'
+import { formatShortcut } from '../utils/platform'
 import { RoiBenchmarkModal } from './RoiBenchmarkModal'
 import './LinearShell.css'
 
@@ -150,6 +151,9 @@ export const Header: React.FC<HeaderProps> = ({
   const userRole = (user?.role || 'admin').toLowerCase()
   const roleDisplay = userRole === 'admin' ? 'Admin' : userRole === 'analyst' ? 'Analyst' : 'Viewer'
   const initials = getInitials(user?.display_name, user?.email)
+  const cmdShortcut = formatShortcut('K')
+  const sidebarShortcut = formatShortcut('B')
+  const newQueryShortcut = formatShortcut('N')
   const isDemoWorkspaceUser =
     !user?.workspace_name ||
     user.workspace_name === 'Default Workspace' ||
@@ -250,7 +254,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => onNavigate?.('overview')}
               className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-raised)] transition-colors cursor-pointer flex-shrink-0"
-              title="Back to Fleet Overview"
+              title="Back to Overview"
             >
               <span>{activeTab ? TAB_CATEGORIES[activeTab] || 'Workspace' : 'Workspace'}</span>
             </button>
@@ -260,12 +264,12 @@ export const Header: React.FC<HeaderProps> = ({
                 aria-hidden="true"
                 className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] flex-shrink-0"
               />
-              <span className="truncate">{activeTab ? TAB_LABELS[activeTab] || activeTab : 'Fleet Overview'}</span>
+              <span className="truncate">{activeTab ? TAB_LABELS[activeTab] || activeTab : 'Overview'}</span>
             </span>
           </nav>
         </div>
 
-        {/* ─── Center: ⌘K Command Palette Trigger (Desktop) ─── */}
+        {/* ─── Center: Command Palette Trigger (Desktop) ─── */}
         <div className="relative z-10 hidden md:flex items-center justify-center flex-1 max-w-[330px] mx-2 min-w-0">
           <button
             type="button"
@@ -274,7 +278,7 @@ export const Header: React.FC<HeaderProps> = ({
             style={{
               boxShadow: 'inset 0 1px 0 color-mix(in srgb, var(--color-text-primary) 4%, transparent)',
             }}
-            title="Press ⌘K or Ctrl+K to open global command palette"
+            title={`Press ${cmdShortcut} to open global command palette`}
           >
             <span className="flex items-center gap-2 min-w-0 truncate">
               <Search size={13} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-accent-link)] transition-colors flex-shrink-0" />
@@ -288,7 +292,7 @@ export const Header: React.FC<HeaderProps> = ({
                 boxShadow: '0 1px 0 var(--color-border-subtle)',
               }}
             >
-              ⌘K
+              {cmdShortcut}
             </kbd>
           </button>
         </div>
@@ -300,7 +304,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenCommandPalette}
             className="flex md:hidden w-8 h-8 rounded-[9px] items-center justify-center bg-[var(--color-raised)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-all cursor-pointer"
-            title="Open search (⌘K)"
+            title={`Open search (${cmdShortcut})`}
             aria-label="Open search command palette"
           >
             <Search size={13} />
@@ -549,7 +553,7 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-raised)] transition-colors cursor-pointer text-left"
                       >
                         <span className="font-medium">Command Palette</span>
-                        <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-raised)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] flex-shrink-0">⌘K</kbd>
+                        <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-raised)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] flex-shrink-0">{cmdShortcut}</kbd>
                       </button>
                       <button
                         type="button"
@@ -560,7 +564,7 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-raised)] transition-colors cursor-pointer text-left"
                       >
                         <span className="font-medium">Toggle Sidebar</span>
-                        <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-raised)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] flex-shrink-0">⌘B</kbd>
+                        <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-raised)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] flex-shrink-0">{sidebarShortcut}</kbd>
                       </button>
                       <button
                         type="button"
@@ -574,7 +578,7 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-raised)] transition-colors cursor-pointer text-left"
                       >
                         <span className="font-medium">New Governed Query</span>
-                        <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-raised)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] flex-shrink-0">⌘N</kbd>
+                        <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--color-raised)] border border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] flex-shrink-0">{newQueryShortcut}</kbd>
                       </button>
                     </div>
                   </div>

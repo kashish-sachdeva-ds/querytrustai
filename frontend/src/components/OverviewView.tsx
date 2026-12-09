@@ -432,6 +432,25 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     }))
   }, [externalSummary, activeSource])
 
+  const schemaDetailsMap = useMemo(() => {
+    const map = new Map<string, string[]>()
+    const details = Array.isArray(activeSource?.schema_details) ? activeSource.schema_details : []
+    for (const d of details) {
+      if (d?.table_name && Array.isArray(d.columns)) {
+        map.set(
+          d.table_name,
+          d.columns.map((c) => c?.name).filter((n): n is string => Boolean(n))
+        )
+      }
+    }
+    return map
+  }, [activeSource])
+
+  const maxExtRows = useMemo(
+    () => Math.max(...extTables.map((t) => t.row_count || 0), 1),
+    [extTables]
+  )
+
   const externalStarterChips = useMemo(() => {
     if (!isExternalMode || extTables.length === 0) return []
     const chips: { label: string; query: string }[] = []
@@ -533,7 +552,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           {isUnconfigured
             ? 'Connect your PostgreSQL instance or preload the demo fleet to start querying safely.'
             : isExternalMode
-            ? `Ask plain-English questions across your connected PostgreSQL schema (${extTables.map((t) => t.table_name).join(', ') || 'introspected tables'}). Every query compiles safely and runs read-only.`
+            ? `Ask plain-English questions across your connected PostgreSQL schema (${extTables.map((t) => t.table_name).join(', ') || 'connected tables'}). Every query passes 6 safety checks and runs read-only.`
             : 'Ask questions about your equipment, sites and telemetry in plain English. Every query runs read-only.'}
         </p>
       </header>
@@ -667,6 +686,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             disabled={isUnconfigured}
             className="fleet-ask-input"
           />
+          {!question && (
+            <kbd className="fleet-ask-kbd" title="Press / anytime to focus query bar">
+              /
+            </kbd>
+          )}
           <button
             type="submit"
             disabled={isUnconfigured}
@@ -748,7 +772,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <span>Schema columns</span>
             </div>
             <div className="fleet-kpi-value"><AnimatedNumber value={extColumnCount} /></div>
-            <div className="fleet-kpi-sub">Introspected &amp; allowlisted</div>
+            <div className="fleet-kpi-sub">Mapped &amp; verified</div>
           </div>
 
           <div className="fleet-kpi-divider" />
@@ -776,8 +800,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <span className="status-dot-6px dot-success" />
               <span>Execution mode</span>
             </div>
-            <div className="fleet-kpi-value">READ-ONLY</div>
-            <div className="fleet-kpi-sub">SELECT-only · SQLGlot validated</div>
+            <div className="fleet-kpi-value fleet-kpi-value--mode">
+              <Lock size={20} strokeWidth={1.75} className="fleet-kpi-mode-icon" aria-hidden="true" />
+              <span>Select-Only</span>
+            </div>
+            <div className="fleet-kpi-sub">Strict SELECT · Safety checked</div>
           </div>
         </section>
       ) : (
@@ -850,26 +877,64 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           )}
 
           <div className="fleet-signals-box">
-            {extTables.map((tbl, idx) => (
-              <React.Fragment key={tbl.table_name}>
-                {idx > 0 && <div className="fleet-signal-divider" />}
-                <div className="fleet-signal-row">
-                  <div className="fleet-signal-info">
-                    <div className="fleet-signal-name">{tbl.table_name}</div>
-                    <div className="fleet-signal-desc">
-                      {externalSummary ? `${formatNumber(tbl.row_count)} live rows` : 'Live row count pending'} · {tbl.column_count} columns introspected
+            {extTables.map((tbl, idx) => {
+              const cols = schemaDetailsMap.get(tbl.table_name) || []
+              const previewCols = cols.slice(0, 4)
+              const extraColsCount = Math.max(0, (tbl.column_count || cols.length) - previewCols.length)
+              const rowSharePct =
+                externalSummary && maxExtRows > 0
+                  ? Math.max(8, Math.round(((tbl.row_count || 0) / maxExtRows) * 100))
+                  : 0
+              return (
+                <React.Fragment key={tbl.table_name}>
+                  {idx > 0 && <div className="fleet-signal-divider" />}
+                  <div className="fleet-signal-row">
+                    <div className="fleet-signal-info">
+                      <div className="ext-table-header">
+                        <span className="fleet-signal-name" style={{ marginBottom: 0 }}>
+                          {tbl.table_name}
+                        </span>
+                        <span className="ext-table-schema-chip">public</span>
+                        {externalSummary && (
+                          <div
+                            className="ext-table-bar-track"
+                            title={`${formatNumber(tbl.row_count)} rows`}
+                            aria-hidden="true"
+                          >
+                            <div
+                              className="ext-table-bar-fill"
+                              style={{ width: `${rowSharePct}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <div className="fleet-signal-desc">
+                        {externalSummary ? `${formatNumber(tbl.row_count)} live rows` : 'Live row count pending'} · {tbl.column_count} columns · Ready for SQL
+                      </div>
+                      {previewCols.length > 0 && (
+                        <div className="ext-table-col-pills" aria-label={`Sample columns in ${tbl.table_name}`}>
+                          {previewCols.map((colName) => (
+                            <span key={colName} className="ext-table-col-pill">
+                              {colName}
+                            </span>
+                          ))}
+                          {extraColsCount > 0 && (
+                            <span className="ext-table-col-pill extra">+{extraColsCount}</span>
+                          )}
+                        </div>
+                      )}
                     </div>
+                    <button
+                      type="button"
+                      className="fleet-signal-review-btn"
+                      onClick={() => onAskQuestion(`Show top 20 records from ${tbl.table_name}`)}
+                    >
+                      Query table →
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="fleet-signal-review-btn"
-                    onClick={() => onAskQuestion(`Show top 20 records from ${tbl.table_name}`)}
-                  >
-                    Query table →
-                  </button>
-                </div>
-              </React.Fragment>
-            ))}
+                </React.Fragment>
+              )
+            })}
 
             {extTables.length === 0 && (
               <div className="fleet-signal-row">

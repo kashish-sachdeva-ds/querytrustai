@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { MotionConfig, motion } from 'framer-motion'
 import {
   AlertTriangle,
   ArrowRight,
@@ -862,11 +863,19 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
     return sessions.filter((s) => s.title.toLowerCase().includes(term))
   }, [sessions, sessionSearchTerm])
 
+  const schemaContextLabel =
+    activeDataSource?.mode === 'unconfigured'
+      ? 'No database connected'
+      : isCustomExternalDb && activeDataSource
+        ? activeDataSource.database_name || activeDataSource.name
+        : 'Fleet Sandbox'
+
   if (!schemaReady && !isOfflineDemo) {
     return <ViewShimmerSkeleton title="Loading Query Studio..." />
   }
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="ask-studio-root">
       {/* ─── 1. HEADER (Matching Fleet Overview & Design Tokens) ─── */}
       <header className="studio-header-block">
@@ -897,7 +906,9 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
         </div>
         <h1 className="studio-page-title">Query Studio</h1>
         <p className="studio-page-desc">
-          Ask questions about equipment, sites, service events, and telemetry in plain English. Every query runs read-only with AST validation.
+          {isCustomExternalDb && activeDataSource
+            ? `Ask plain-English questions across ${activeDataSource.name}. Every query passes 6 safety checks and runs strictly read-only.`
+            : 'Ask questions about equipment, sites, service events, and telemetry in plain English. Every query passes 6 safety checks and runs read-only.'}
         </p>
       </header>
 
@@ -1121,10 +1132,10 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
             className="studio-prompt-submit-btn"
           >
             {isLoading ? (
-              <span>Compiling AST…</span>
+              <span>Checking safety…</span>
             ) : (
               <>
-                <span>Ask Fleet AI</span>
+                <span>{isCustomExternalDb ? 'Ask Data AI' : 'Ask Fleet AI'}</span>
                 <ArrowRight size={13} />
               </>
             )}
@@ -1194,8 +1205,32 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
         </div>
 
         <div className="studio-trust-note">
-          <Check size={12} className="studio-check-icon" />
-          <span>Read-only PostgreSQL execution · 6-gate SQLGlot AST verification · Bounded to 500 rows / 5s timeout</span>
+          <div className="studio-trust-summary">
+            <Check size={12} className="studio-check-icon" />
+            <span>Read-only execution · 6 safety checks verified · Bounded to 500 rows / 5s timeout</span>
+          </div>
+          <button
+            type="button"
+            className={`studio-schema-context-chip ${isLeftDrawerOpen && leftDrawerTab === 'schema' ? 'active' : ''}`}
+            onClick={() => {
+              if (isLeftDrawerOpen && leftDrawerTab === 'schema') {
+                setIsLeftDrawerOpen(false)
+              } else {
+                setLeftDrawerTab('schema')
+                setIsLeftDrawerOpen(true)
+              }
+            }}
+            title={`Toggle live schema drawer for ${schemaContextLabel}`}
+          >
+            <Database size={11} />
+            <span>
+              Querying: <strong>{schemaContextLabel}</strong> · {displayedSchemaTables.length} tables
+            </span>
+            <ChevronDown
+              size={11}
+              className={`disclosure-chevron ${isLeftDrawerOpen && leftDrawerTab === 'schema' ? 'open' : ''}`}
+            />
+          </button>
         </div>
       </section>
 
@@ -1296,7 +1331,14 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
         const currentFeedback = activeRunId ? feedbackMap[activeRunId] : undefined
 
         return (
-          <section className="studio-results-container" aria-label="Query Response and Results">
+          <motion.section
+            key={activeRunId || 'active-preview'}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="studio-results-container"
+            aria-label="Query Response and Results"
+          >
             {/* One-Line Summary & Disclosures Bar */}
             <div className="studio-summary-bar">
               <div className="studio-summary-left">
@@ -1305,14 +1347,14 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
                 </span>
                 <span className="studio-summary-meta">
                   {isBlocked
-                    ? `Blocked by SQLGlot AST Guard · ${violations.length || 1} policy violation(s)`
+                    ? `Blocked by Safety Guard · ${violations.length || 1} policy violation(s)`
                     : isUnsupported
                       ? 'Out-of-domain request · Not executed'
                       : isClarification
                         ? 'Clarification required before SQL generation'
                         : activeResult
                           ? `Returned ${activeResult.rows?.length ?? 0} matching record${(activeResult.rows?.length ?? 0) === 1 ? '' : 's'} in ${activeResult.execution_duration_ms ?? 0} ms${activeResult.truncated ? ' (truncated to limit)' : ''}`
-                          : 'AST validated and ready to execute'}
+                          : 'Safety checks passed — ready to run'}
                 </span>
               </div>
 
@@ -1402,7 +1444,7 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
               <div className="studio-sql-panel" role="region" aria-label="Compiled SQL Query">
                 <div className="studio-sql-panel-header">
                   <span className="studio-sql-engine-label">
-                    {isBlocked ? 'Intercepted SQL Candidate (Not Executed)' : 'PostgreSQL 16 Read-Only AST'}
+                    {isBlocked ? 'Intercepted SQL Candidate (Not Executed)' : 'PostgreSQL Read-Only (Verified)'}
                   </span>
                   <button
                     type="button"
@@ -1499,7 +1541,7 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
                 )}
               </>
             )}
-          </section>
+          </motion.section>
         )
       })() : (
         /* Empty Initial State */
@@ -1509,7 +1551,7 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
           </div>
           <h3 className="studio-empty-title">Ready for Governed Analytics</h3>
           <p className="studio-empty-desc">
-            Ask any question above in plain English, or pick a suggested query to preview safe SQL and relational fleet telemetry with AST verification.
+            Ask any question above in plain English, or pick a suggested query to preview safe SQL and live query results with 6-layer safety verification.
           </p>
         </section>
       )}
@@ -1793,5 +1835,6 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
           document.body
         )}
     </div>
+    </MotionConfig>
   )
 }

@@ -22,6 +22,7 @@ import {
   fetchActiveDataSource,
   type ActiveDataSourceResponse,
 } from '../api/client'
+import { formatShortcut } from '../utils/platform'
 import { QueryTrustLogo } from './QueryTrustLogo'
 import './LinearShell.css'
 
@@ -261,6 +262,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
 
   const effectiveCollapsed = !isMobileViewport && isCollapsed
   const sidebarWidth = isMobileViewport ? '260px' : effectiveCollapsed ? '52px' : '248px'
+  const newQueryShortcut = formatShortcut('N')
+  const toggleSidebarShortcut = formatShortcut('B')
+  const activeLowerTables = new Set((activeSource?.tables || []).map((t) => t.toLowerCase()))
+  const isCustomExternalSource =
+    !isOfflineDemo &&
+    activeSource?.mode === 'connected' &&
+    activeSource.tables.length > 0 &&
+    !(activeLowerTables.has('devices') && activeLowerTables.has('sites') && activeLowerTables.has('service_events'))
 
   return (
     <>
@@ -294,18 +303,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
       >
       {/* ─── Top Brand & Navigation Section ─── */}
       <div className="flex flex-col min-h-0 flex-1 overflow-x-hidden">
-        {/* Header flush with top navigation bar (exact 48px height) */}
+        {/* Header flush with top navigation bar (exact 48px height & continuous hairline) */}
         <div
-          className={`h-12 min-h-[48px] max-h-[48px] border-b border-[var(--color-border-subtle)] ${
+          className={`flex items-center bg-[var(--color-surface)] flex-shrink-0 ${
             effectiveCollapsed ? 'px-0 justify-center' : 'px-3 justify-between'
-          } flex items-center bg-[var(--color-surface)] flex-shrink-0`}
+          }`}
+          style={{
+            height: '48px',
+            minHeight: '48px',
+            maxHeight: '48px',
+            boxSizing: 'border-box',
+            borderBottom: '1px solid var(--border-subtle)',
+          }}
         >
           {effectiveCollapsed ? (
             <button
               type="button"
               onClick={toggleCollapsed}
               className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-raised)] transition-all cursor-pointer group relative"
-              title="Expand sidebar (⌘B)"
+              title={`Expand sidebar (${toggleSidebarShortcut})`}
               aria-label="Expand sidebar"
             >
               <div className="group-hover:hidden transition-transform">
@@ -338,7 +354,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
                 type="button"
                 onClick={toggleCollapsed}
                 className="w-6 h-6 rounded-lg flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-raised)] border border-transparent hover:border-[var(--color-border-subtle)] transition-all cursor-pointer"
-                title={isMobileViewport ? 'Close navigation menu' : 'Collapse sidebar (⌘B)'}
+                title={isMobileViewport ? 'Close navigation menu' : `Collapse sidebar (${toggleSidebarShortcut})`}
                 aria-label={isMobileViewport ? 'Close navigation menu' : 'Collapse sidebar'}
               >
                 {isMobileViewport ? <ChevronLeft size={14} strokeWidth={1.75} /> : <ChevronLeft size={13} strokeWidth={1.5} />}
@@ -347,15 +363,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
           )}
         </div>
 
-        {/* ─── Quick Action: + New Query (⌘N) ─── */}
-        <div className={`p-2 border-b border-[var(--color-border-subtle)] flex-shrink-0 ${effectiveCollapsed ? 'flex justify-center' : ''}`}>
+        {/* ─── Quick Action: + New Query ─── */}
+        <div className={`px-2 pt-2.5 pb-1 flex-shrink-0 ${effectiveCollapsed ? 'flex justify-center' : ''}`}>
           {effectiveCollapsed ? (
             <button
               type="button"
               onClick={handleNewQuery}
               className="w-9 h-9 mx-auto rounded-lg bg-[var(--color-raised)] border border-[var(--color-border-subtle)] hover:border-[var(--color-accent)] text-[var(--color-accent-link)] flex items-center justify-center transition-all cursor-pointer group"
-              title="New Governed Query (⌘N)"
-              aria-label="New Governed Query (⌘N)"
+              title={`New Governed Query (${newQueryShortcut})`}
+              aria-label={`New Governed Query (${newQueryShortcut})`}
             >
               <Plus size={16} strokeWidth={1.75} />
             </button>
@@ -364,14 +380,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
               type="button"
               onClick={handleNewQuery}
               className="w-full h-8.5 px-3 rounded-lg bg-[var(--color-raised)] border border-[var(--color-border-subtle)] hover:border-[var(--color-accent)] text-xs text-[var(--color-text-primary)] flex items-center justify-between transition-all duration-150 cursor-pointer group"
-              title="Compose New Governed Query (⌘N)"
+              title={`Compose New Governed Query (${newQueryShortcut})`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <Plus size={14} strokeWidth={1.75} className="text-[var(--color-accent-link)] flex-shrink-0" />
                 <span className="text-[12px] font-medium tracking-tight text-[var(--color-text-primary)]">New Query</span>
               </div>
               <kbd className="text-[9.5px] font-mono text-[var(--color-text-secondary)] bg-[var(--color-surface)] border border-[var(--color-border-subtle)] px-1.5 py-0.5 rounded flex-shrink-0">
-                ⌘N
+                {newQueryShortcut}
               </kbd>
             </button>
           )}
@@ -393,13 +409,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
               </div>
             )}
             <div className="space-y-1">
-              {/* Fleet Overview */}
+              {/* Overview */}
               <button
                 type="button"
                 onClick={() => handleSelectNav('overview')}
                 className={effectiveCollapsed ? getCollapsedItemClasses('overview') : getExpandedItemClasses('overview')}
-                title="Fleet Overview"
-                aria-label="Fleet Overview"
+                title="Overview"
+                aria-label="Overview"
               >
                 {activeTab === 'overview' && (
                   <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[2px] h-4 rounded-r-full bg-[var(--color-accent)]" />
@@ -410,7 +426,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
                   <>
                     <div className="flex items-center gap-2.5 min-w-0">
                       <LayoutDashboard size={15} strokeWidth={1.5} className={getIconClasses('overview')} />
-                      <span className="truncate">Fleet Overview</span>
+                      <span className="truncate">Overview</span>
                     </div>
                     <ChevronRight size={12} strokeWidth={1.5} className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] transition-opacity flex-shrink-0" />
                   </>
@@ -476,8 +492,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
           {/* GROUP 2: SIGNALS & HYGIENE */}
           <motion.div variants={navItemVariants}>
             {!effectiveCollapsed && (
-              <div className="text-[11.5px] font-medium text-[var(--color-text-muted)] px-3 pt-1.5 pb-1 select-none">
-                Data health
+              <div className="flex items-center justify-between text-[11.5px] font-medium text-[var(--color-text-muted)] px-3 pt-1.5 pb-1 select-none">
+                <span>Data health</span>
+                {isCustomExternalSource && (
+                  <span className="text-[9.5px] font-mono uppercase tracking-wider text-[var(--color-text-muted)] opacity-75">
+                    Fleet Sandbox
+                  </span>
+                )}
               </div>
             )}
             <div className="space-y-1">
@@ -486,7 +507,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
                 type="button"
                 onClick={() => handleSelectNav('data-quality')}
                 className={effectiveCollapsed ? getCollapsedItemClasses('data-quality') : getExpandedItemClasses('data-quality')}
-                title={`Data Health (${dataHealthCount} findings)`}
+                title={
+                  isCustomExternalSource
+                    ? 'Data Health (Built for Fleet Sandbox schema)'
+                    : `Data Health (${dataHealthCount} findings)`
+                }
                 aria-label="Data Health"
               >
                 {activeTab === 'data-quality' && (
@@ -506,11 +531,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
                       <span className="truncate">Data Health</span>
                     </div>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
-                      {dataHealthCount > 0 && (
+                      {isCustomExternalSource ? (
+                        <span className="bg-[var(--color-raised)] text-[var(--color-text-muted)] border border-[var(--color-border-subtle)] text-[9.5px] font-mono px-1.5 py-0.2 rounded-full">
+                          Sandbox
+                        </span>
+                      ) : dataHealthCount > 0 ? (
                         <span className="bg-[var(--color-raised)] text-[var(--color-text-secondary)] border border-[var(--color-border-subtle)] text-[11px] font-medium px-1.5 py-0.2 rounded-full min-w-[20px] text-center flex items-center justify-center tabular-nums">
                           {dataHealthCount}
                         </span>
-                      )}
+                      ) : null}
                       <ChevronRight size={12} strokeWidth={1.5} className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] transition-opacity" />
                     </div>
                   </>
@@ -522,7 +551,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
                 type="button"
                 onClick={() => handleSelectNav('anomalies')}
                 className={effectiveCollapsed ? getCollapsedItemClasses('anomalies') : getExpandedItemClasses('anomalies')}
-                title={`Anomalies (${anomaliesCount} outliers)`}
+                title={
+                  isCustomExternalSource
+                    ? 'Anomalies (Built for Fleet Sandbox telemetry)'
+                    : `Anomalies (${anomaliesCount} outliers)`
+                }
                 aria-label="Anomalies"
               >
                 {activeTab === 'anomalies' && (
@@ -542,11 +575,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
                       <span className="truncate">Anomalies</span>
                     </div>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
-                      {anomaliesCount > 0 && (
+                      {isCustomExternalSource ? (
+                        <span className="bg-[var(--color-raised)] text-[var(--color-text-muted)] border border-[var(--color-border-subtle)] text-[9.5px] font-mono px-1.5 py-0.2 rounded-full">
+                          Sandbox
+                        </span>
+                      ) : anomaliesCount > 0 ? (
                         <span className="bg-[var(--color-raised)] text-[var(--color-text-secondary)] border border-[var(--color-border-subtle)] text-[11px] font-medium px-1.5 py-0.2 rounded-full min-w-[20px] text-center flex items-center justify-center tabular-nums">
                           {anomaliesCount}
                         </span>
-                      )}
+                      ) : null}
                       <ChevronRight size={12} strokeWidth={1.5} className="opacity-0 group-hover:opacity-100 text-[var(--color-text-muted)] transition-opacity" />
                     </div>
                   </>
@@ -761,7 +798,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
               type="button"
               onClick={toggleCollapsed}
               className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
-              title="Expand sidebar (⌘B)"
+              title={`Expand sidebar (${toggleSidebarShortcut})`}
               aria-label="Expand sidebar"
             >
               <ChevronRight size={14} strokeWidth={1.5} />
@@ -770,8 +807,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
         ) : (
           <div
             onClick={() => handleSelectNav('data-sources')}
-            className="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer hover:bg-[var(--color-surface)] transition-colors group"
-            title="Inspect Data Sources & Kernel Topology"
+            className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg cursor-pointer hover:bg-[var(--color-surface)] transition-colors group"
+            title={
+              activeSource?.mode === 'connected'
+                ? `${activeSource.name} (${activeSource.database_name || 'PostgreSQL'}) · Read-Only · Inspect Sources & Kernel`
+                : 'Inspect Data Sources & Kernel Topology'
+            }
           >
             <div className="relative flex h-2 w-2 flex-shrink-0">
               <span
@@ -789,19 +830,33 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
                   : activeSource?.mode === 'unconfigured'
                     ? 'No Database Connected'
                     : activeSource?.mode === 'connected'
-                      ? `${activeSource.name} (Read-Only)`
-                      : 'PostgreSQL Read-Only'}
+                      ? activeSource.name
+                      : 'PostgreSQL Sandbox'}
               </div>
-              <div className="text-xs text-[var(--color-text-secondary)] truncate mt-0.5">
-                {!sourceLoaded
-                  ? 'Verifying workspace target'
-                  : activeSource?.mode === 'unconfigured'
-                    ? 'Click to connect or load sandbox'
-                    : activeSource?.mode === 'connected'
-                      ? `${activeSource.database_name || 'PostgreSQL'} · ${activeSource.tables.length} tables`
-                      : isOfflineDemo
-                        ? 'Offline Demo · Browser synthetic'
-                        : 'Demo Sandbox · SELECT-only'}
+              <div className="flex items-center justify-between gap-1.5 mt-0.5 min-w-0">
+                <span className="text-[11px] text-[var(--color-text-secondary)] truncate">
+                  {!sourceLoaded
+                    ? 'Verifying target...'
+                    : activeSource?.mode === 'unconfigured'
+                      ? 'Click to configure'
+                      : activeSource?.mode === 'connected'
+                        ? `${activeSource.database_name || 'PostgreSQL'} · ${activeSource.tables.length} tables`
+                        : isOfflineDemo
+                          ? 'Offline demo'
+                          : '4 tables · Demo'}
+                </span>
+                {sourceLoaded && activeSource?.mode !== 'unconfigured' && (
+                  <span
+                    className="text-[9.5px] font-mono font-medium px-1.5 py-0.2 rounded flex-shrink-0"
+                    style={{
+                      backgroundColor: 'var(--color-status-success-bg)',
+                      color: 'var(--color-status-success-text)',
+                      border: '1px solid color-mix(in srgb, var(--color-status-success-dot) 24%, transparent)',
+                    }}
+                  >
+                    Read-only
+                  </span>
+                )}
               </div>
             </div>
           </div>

@@ -497,7 +497,7 @@ export const PlatformShowcase: React.FC = () => {
                     PostgreSQL permission boundary
                   </h3>
                   <p className="text-sm leading-relaxed mt-1 max-w-2xl" style={{ color: 'var(--color-text-secondary)' }}>
-                    Analytics connections hold only <code style={{ fontFamily: 'var(--font-mono)' }}>SELECT</code> grants on allowlisted tables.
+                    Analytics connections hold only <code style={{ fontFamily: 'var(--font-mono)' }}>SELECT</code> grants on verified tables.
                   </p>
                 </div>
 

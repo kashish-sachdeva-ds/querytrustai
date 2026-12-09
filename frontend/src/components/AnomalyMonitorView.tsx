@@ -405,7 +405,7 @@ export const AnomalyMonitorView: React.FC<AnomalyMonitorViewProps> = ({ onOpenDe
             </h3>
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)', lineHeight: 1.5, maxWidth: 680 }}>
               {isUnconfigured
-                ? 'Load the Demo Fleet Sandbox from Fleet Overview or connect a fleet telemetry database in Sources & Kernel before running IsolationForest anomaly scans.'
+                ? 'Load the Demo Fleet Sandbox from Overview or connect a fleet telemetry database in Sources & Kernel before running IsolationForest anomaly scans.'
                 : `Your active database (${activeSource?.name}) does not contain fleet telemetry_readings metrics. Switch back to the Demo Sandbox in Sources & Kernel to explore hardware telemetry outliers, or use Query Studio to query your connected tables.`}
             </p>
           </div>

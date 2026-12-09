@@ -5,6 +5,10 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
+  ShieldCheck,
+  SearchX,
+  Play,
+  Loader2,
 } from 'lucide-react'
 import type { ExecuteResponse } from '../api/client'
 
@@ -73,10 +77,10 @@ export const VirtualizedResultsGrid: React.FC<VirtualizedResultsGridProps> = ({
     return (
       <div
         style={{
-          padding: '2.25rem 1.5rem',
+          padding: '2.5rem 1.5rem',
           textAlign: 'center',
           backgroundColor: 'var(--color-surface)',
-          border: '1px solid var(--color-border-subtle)',
+          border: '1px dashed var(--color-border-strong)',
           borderRadius: 'var(--radius-container)',
           color: 'var(--color-text-secondary)',
           fontSize: '13px',
@@ -84,30 +88,53 @@ export const VirtualizedResultsGrid: React.FC<VirtualizedResultsGridProps> = ({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: '12px',
+          gap: '10px',
         }}
       >
-        <span>
+        <div
+          style={{
+            width: '40px',
+            height: '40px',
+            borderRadius: '10px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'var(--color-accent-subtle)',
+            border: '1px solid var(--color-accent-border)',
+            color: 'var(--color-accent-link)',
+          }}
+        >
+          {isExecuting ? <Loader2 size={18} className="animate-spin" /> : <ShieldCheck size={18} />}
+        </div>
+        <div style={{ fontWeight: 600, color: 'var(--color-text-primary)', fontSize: '14px' }}>
+          {isExecuting ? 'Executing read-only query…' : 'Safety checks passed — ready to execute'}
+        </div>
+        <span style={{ maxWidth: '420px', fontSize: '12.5px', color: 'var(--color-text-secondary)' }}>
           {isExecuting
-            ? 'Executing read-only query against PostgreSQL...'
-            : 'SQL preview validated. Execute the query to inspect matching rows.'}
+            ? 'Running query under bounded row limits and read-only session isolation.'
+            : 'SQL preview validated across all 6 safety gates. Run it to inspect matching rows.'}
         </span>
         {onRunPreviewedQuery && !isExecuting && (
           <button
             type="button"
             onClick={onRunPreviewedQuery}
             style={{
+              marginTop: '4px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
               backgroundColor: 'var(--color-accent)',
               color: 'var(--color-accent-contrast)',
               border: '1px solid var(--color-accent)',
               borderRadius: 'var(--radius-control)',
               padding: '7px 14px',
               fontSize: '12.5px',
-              fontWeight: 500,
+              fontWeight: 600,
               cursor: 'pointer',
             }}
           >
-            Run validated query
+            <Play size={12} />
+            <span>Run validated query</span>
           </button>
         )}
       </div>
@@ -118,7 +145,7 @@ export const VirtualizedResultsGrid: React.FC<VirtualizedResultsGridProps> = ({
     return (
       <div
         style={{
-          padding: '2.25rem 1.5rem',
+          padding: '2.5rem 1.5rem',
           textAlign: 'center',
           backgroundColor: 'var(--color-surface)',
           border: '1px solid var(--color-border-subtle)',
@@ -132,11 +159,26 @@ export const VirtualizedResultsGrid: React.FC<VirtualizedResultsGridProps> = ({
           gap: '8px',
         }}
       >
+        <div
+          style={{
+            width: '40px',
+            height: '40px',
+            borderRadius: '10px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'var(--color-raised)',
+            border: '1px solid var(--color-border-subtle)',
+            color: 'var(--color-text-muted)',
+          }}
+        >
+          <SearchX size={18} />
+        </div>
         <span style={{ fontWeight: 600, color: 'var(--color-text-primary)', fontSize: '14px' }}>
-          0 matching rows returned
+          No matching rows returned
         </span>
-        <span>
-          {result.result_summary || 'No records matched the specified query filters.'}
+        <span style={{ maxWidth: '420px', fontSize: '12.5px' }}>
+          {result.result_summary || 'Your query ran safely but zero rows matched the current filters. Try broadening filter criteria.'}
         </span>
         <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--color-text-muted)' }}>
           Executed in {result.execution_duration_ms ?? executionLatencyMs} ms via qt_ai_readonly

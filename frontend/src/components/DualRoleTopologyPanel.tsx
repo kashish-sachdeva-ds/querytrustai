@@ -328,7 +328,7 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM qt_a
               color: 'var(--color-text-secondary)',
             }}
           >
-            No tables bound in this workspace yet. Connect PostgreSQL or load the Demo Sandbox to populate allowlisted tables under read-only kernel locks.
+            No tables bound in this workspace yet. Connect PostgreSQL or load the Demo Sandbox to populate verified tables under read-only kernel locks.
           </div>
         ) : (
         <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: '6px' }}>

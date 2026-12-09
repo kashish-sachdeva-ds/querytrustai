@@ -170,7 +170,7 @@ export const DataSourcesView: React.FC = () => {
       window.dispatchEvent(new CustomEvent('querytrust:refresh-data-source'))
       setNotification({
         type: 'success',
-        message: `Successfully connected and introspected '${created.name}' (${created.table_count} tables). It is now ready for Natural-Language Analytics.`,
+        message: `Successfully connected and mapped '${created.name}' (${created.table_count} tables). It is now ready for Natural-Language Analytics.`,
       })
     } catch (err) {
       setNotification({
@@ -471,7 +471,7 @@ export const DataSourcesView: React.FC = () => {
                   name: t,
                   rows: detail?.row_count_estimate != null ? String(detail.row_count_estimate) : 'Live',
                   cols: detail?.columns?.length ?? '-',
-                  desc: 'Introspected remote table',
+                  desc: 'Mapped remote table',
                 }
               })
             : defaultSandboxTables
@@ -483,10 +483,10 @@ export const DataSourcesView: React.FC = () => {
             <div style={{ marginTop: 8, paddingTop: 14, borderTop: '1px solid var(--color-border-subtle)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
                 <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-text-primary)' }}>
-                  Introspected Tables ({count}) Available in Query Studio:
+                  Mapped Tables ({count}) Ready in Query Studio:
                 </div>
                 <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--color-accent-link)', fontWeight: 500 }}>
-                  Schema allowlist bound
+                  Verified table access bound
                 </span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '8px' }}>

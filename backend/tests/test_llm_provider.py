@@ -125,3 +125,42 @@ def test_demo_provider_fleet_replica_schema_context_uses_fleet_rules():
     )
     assert region_q.intent_status == "ready"
     assert "sites.region" in region_q.sql.lower()
+
+
+def test_demo_provider_custom_schema_rejects_out_of_domain_without_table_dump():
+    provider = DemoLLMProvider()
+    retail_schema = {
+        "table_names": ["invoices", "orders", "products"],
+        "tables": [
+            {
+                "table_name": "invoices",
+                "columns": [
+                    {"name": "id", "data_type": "integer"},
+                    {"name": "status", "data_type": "character varying"},
+                    {"name": "amount", "data_type": "numeric"},
+                ],
+            },
+            {
+                "table_name": "orders",
+                "columns": [
+                    {"name": "id", "data_type": "integer"},
+                    {"name": "region", "data_type": "character varying"},
+                    {"name": "total_amount", "data_type": "numeric"},
+                ],
+            },
+        ],
+    }
+
+    ood = asyncio.run(provider.generate_sql_preview("show india data", schema_context=retail_schema))
+    assert ood.intent_status == "unsupported"
+    assert ood.sql is None
+    assert "india" in ood.interpreted_question.lower()
+
+    scoped = asyncio.run(provider.generate_sql_preview("show india orders", schema_context=retail_schema))
+    assert scoped.intent_status == "ready"
+    assert "orders" in scoped.sql.lower()
+    assert "india" in scoped.sql.lower()
+
+    generic = asyncio.run(provider.generate_sql_preview("What data is available?", schema_context=retail_schema))
+    assert generic.intent_status == "ready"
+    assert "invoices" in generic.sql.lower()

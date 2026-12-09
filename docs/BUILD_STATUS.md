@@ -11,14 +11,15 @@
    - Updated `handleSwitchDemoRole` to log in against the backend first (`login()`) before falling back to `enterDemoMode`, and added `querytrust:refresh-data-source` / `querytrust:refresh-overview` sync across views.
 4. ✅ **Landing Guardrails Card Alignment (`AttackDefenseMatrix.tsx`):**
    - Removed `m-0` margin collapse inside `space-y-4`, enabled `items-stretch` equal-height alignment, and added the 3-column defense metadata footer.
-5. ✅ **Workspace Creator Admin Role, Join-Workspace & Invite Fixes (`backend/app/api/v1/auth.py`, `backend/tests/test_auth.py`, `frontend/src/api/client.ts`, `frontend/src/context/AuthContext.tsx`, `frontend/src/components/LoginPage.tsx`):**
-   - Stopped `POST /api/v1/auth/register` from silently dropping users into an already-existing workspace as `analyst` (now returns `409 Conflict` with Join guidance).
-   - Fixed `apiRegister` fallback role (`'admin'`), removed disallowed `temporary_password` extra field in `apiInviteMember` (`StrictRequestModel` `422` fix), scoped `join-workspace` temporary-password claiming and approved `AccessRequest` lookups to the target workspace, cleared `qt_offline_demo` on register/join, and added Role + Password Strength UI to `Join Team`.
-6. ✅ **Verification:**
-   - `python -m py_compile backend/app/api/v1/auth.py backend/tests/test_auth.py`: passed (`exit 0`). *(Run `pytest` in the host backend Python environment to execute `test_auth.py` and the full backend suite.)*
+5. ✅ **Workspace Creator Admin Role, Join-Workspace & Invite Fixes (`backend/app/api/v1/auth.py`, `backend/tests/test_auth.py`, `frontend/src/api/client.ts`, `frontend/src/context/AuthContext.tsx`, `frontend/src/components/LoginPage.tsx`, `LoginPage.css`, `Header.tsx`, `App.tsx`, `ErrorBoundary.tsx`):**
+   - Stopped `POST /api/v1/auth/register` from silently dropping users into an already-existing workspace as `analyst` (now returns `409 Conflict` with Join guidance), fixed `apiRegister` fallback role (`'admin'`), fixed `apiInviteMember` extra field (`422`), scoped `join-workspace` claims & `AccessRequest` checks to target workspace, cleared `qt_offline_demo` on register/join, styled `PasswordStrengthMeter` & `GlobalErrorBanner`, isolated `Header` persona switcher to demo accounts, and added lazy-chunk reload recovery + null guards in `OverviewView.tsx`.
+6. ✅ **Custom-Schema Out-of-Domain Rejection (`backend/app/core/llm_provider.py`, `backend/tests/test_llm_provider.py`):**
+   - Stopped `_handle_custom_schema` from silently dumping `tables[0]` (`invoices`) when the prompt uses unrecognized out-of-domain terms without naming a table or column (e.g., `"show india data"` now returns `intent_status="unsupported"` listing available tables; table-scoped entity queries like `"show india orders"` apply a safe `LIKE` filter on text columns).
+7. ✅ **Verification:**
+   - `python -m py_compile` passed on `auth.py`, `test_auth.py`, `llm_provider.py`, and `test_llm_provider.py`. *(Run `pytest` in the host backend Python environment to execute the test suite.)*
    - `npm --prefix frontend run lint:hex`: `[PASS]` (`Component Hex Count: 0`, `Token Files Hex Count: 223`).
    - `npm --prefix frontend run lint`: `Found 0 warnings and 0 errors` (`oxlint`, 87 files).
-   - `npm --prefix frontend run build`: `tsc -b && vite build` passed cleanly (`✓ built in 5.26s`, 2,471 modules).
+   - `npm --prefix frontend run build`: `tsc -b && vite build` passed cleanly (`✓ built in 5.76s`, 2,471 modules).
 
 **Previous milestone:** 68 — External Database Overview Metrics & Cache Invalidation  
 **Overall status:** Updated Overview (`/api/v1/dashboard/summary` and `OverviewView.tsx`) so connecting an external non-fleet PostgreSQL database replaces the hardcoded/sandbox 5,000-device fleet metrics with live introspected database stats:

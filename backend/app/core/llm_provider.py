@@ -356,15 +356,70 @@ class DemoLLMProvider(BaseLLMProvider):
                     matched_cols = cols
                     break
 
-        if not matched_table and tables:
-            first_tbl = tables[0]
-            matched_table = first_tbl.get("table_name", "") if isinstance(first_tbl, dict) else ""
-            matched_cols = first_tbl.get("columns", []) if isinstance(first_tbl, dict) else []
+        custom_stopwords = {
+            "show", "list", "get", "find", "fetch", "display", "give", "me", "all",
+            "top", "first", "last", "limit", "records", "rows", "row", "record",
+            "data", "from", "in", "of", "the", "a", "an", "for", "where", "with",
+            "how", "many", "count", "total", "sum", "average", "avg", "min", "max",
+            "highest", "lowest", "mean", "by", "per", "group", "grouped", "breakdown",
+            "distribution", "and", "or", "is", "are", "was", "were", "be", "to", "on",
+            "at", "table", "tables", "database", "db", "schema", "everything",
+            "anything", "something", "sample", "preview", "available", "what",
+            "which", "please", "can", "you", "tell", "about", "using", "each", "every",
+            "enterprise", "connected", "sort", "order", "sorted", "ordered", "values",
+            "asc", "desc", "ascending", "descending", "only", "just", "details", "info",
+        }
+        tokens = re.findall(r"[a-z][a-z0-9_]{1,}", q_lower)
+        known_vocab = set(table_set)
+        for t in tables:
+            if isinstance(t, dict):
+                tname = str(t.get("table_name", "")).lower()
+                if tname:
+                    known_vocab.add(tname)
+                    known_vocab.add(tname.rstrip("s"))
+                    known_vocab.add(tname + "s")
+                for col in t.get("columns", []) or []:
+                    if isinstance(col, dict) and col.get("name"):
+                        known_vocab.add(str(col["name"]).lower())
+
+        unknown_tokens = [
+            tok for tok in tokens
+            if tok not in custom_stopwords and tok not in known_vocab
+        ]
+
+        if not matched_table:
+            if unknown_tokens:
+                available_tables = ", ".join(str(t) for t in custom_table_names if t)
+                bad_terms = ", ".join(f"'{tok}'" for tok in unknown_tokens[:3])
+                return StructuredLLMResponse(
+                    intent_status="unsupported",
+                    interpreted_question=(
+                        f"No tables or columns in the connected database match {bad_terms} "
+                        f"(available tables: {available_tables})."
+                    ),
+                    sql=None,
+                    assumptions=[
+                        f"Connected database exposes: {available_tables}.",
+                        "Query Studio cannot infer a table for terms outside the introspected schema in Demo NL-to-SQL mode.",
+                    ],
+                    business_terms_used=[],
+                )
+            if tables:
+                first_tbl = tables[0]
+                matched_table = first_tbl.get("table_name", "") if isinstance(first_tbl, dict) else ""
+                matched_cols = first_tbl.get("columns", []) if isinstance(first_tbl, dict) else []
 
         if not matched_table:
             return None
 
         col_names = [c.get("name") for c in matched_cols if isinstance(c, dict) and c.get("name")]
+        text_cols = [
+            c.get("name")
+            for c in matched_cols
+            if isinstance(c, dict)
+            and c.get("name")
+            and any(tt in str(c.get("data_type", "")).lower() for tt in ["char", "text", "varchar"])
+        ]
         numeric_cols = [
             c.get("name")
             for c in matched_cols
@@ -393,6 +448,14 @@ class DemoLLMProvider(BaseLLMProvider):
                 val = str_m.group(1)
                 where_clauses.append(f"LOWER(CAST({cname} AS TEXT)) = '{val.lower()}'")
                 assumptions.append(f"Filtered {cname} = '{val}'.")
+
+        if not where_clauses and unknown_tokens and text_cols:
+            # Apply safe text filter for unmatched entity terms when user named a target table (e.g. "india orders")
+            term = unknown_tokens[0]
+            if re.fullmatch(r"[a-z0-9_-]{2,40}", term):
+                like_parts = [f"LOWER(CAST({tc} AS TEXT)) LIKE '%{term}%'" for tc in text_cols[:6]]
+                where_clauses.append("(" + " OR ".join(like_parts) + ")")
+                assumptions.append(f"Filtered text attributes of '{matched_table}' matching '{term}'.")
 
         where_sql = f"\nWHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 

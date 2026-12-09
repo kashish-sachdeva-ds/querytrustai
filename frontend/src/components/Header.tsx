@@ -69,7 +69,7 @@ const ROLE_PERMISSIONS: Record<string, { title: string; rules: string[] }> = {
 }
 
 const TAB_LABELS: Record<string, string> = {
-  overview: 'Fleet Overview',
+  overview: 'Overview',
   devices: 'Data Catalog',
   'ask-data': 'Query Studio',
   'data-sources': 'Sources & Kernel',
@@ -150,6 +150,10 @@ export const Header: React.FC<HeaderProps> = ({
   const userRole = (user?.role || 'admin').toLowerCase()
   const roleDisplay = userRole === 'admin' ? 'Admin' : userRole === 'analyst' ? 'Analyst' : 'Viewer'
   const initials = getInitials(user?.display_name, user?.email)
+  const isDemoWorkspaceUser =
+    !user?.workspace_name ||
+    user.workspace_name === 'Default Workspace' ||
+    (user.email ? user.email.endsWith('@querytrust.local') : false)
 
   const permissionsData = ROLE_PERMISSIONS[userRole] || ROLE_PERMISSIONS.admin
 
@@ -328,19 +332,104 @@ export const Header: React.FC<HeaderProps> = ({
             className="hidden lg:block h-4 w-px bg-[var(--color-border-subtle)] mx-0.5 flex-shrink-0"
           />
 
-          {/* Instant 1-Click Role Switcher Dropdown */}
-          <div className="relative">
+          {/* Evaluator Role Switcher (Demo Workspace only) or Static Workspace Role Pill */}
+          {isDemoWorkspaceUser ? (
+            <div className="relative">
+              <button
+                ref={roleTriggerRef}
+                type="button"
+                onClick={() => setRoleSwitcherOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[9px] text-xs font-medium transition-all cursor-pointer bg-[var(--color-raised)] border border-[var(--color-border-subtle)] hover:border-[var(--color-border-strong)] text-[var(--color-text-primary)]"
+                style={{
+                  boxShadow: 'inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 6%, transparent)',
+                }}
+                title="Click to switch evaluation persona (Admin, Analyst, Viewer)"
+                aria-label={`Current role: ${roleDisplay}. Click to switch role`}
+                aria-expanded={roleSwitcherOpen}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    userRole === 'admin'
+                      ? 'bg-[var(--color-accent)]'
+                      : userRole === 'analyst'
+                      ? 'bg-[var(--color-status-success-dot)]'
+                      : 'bg-[var(--color-text-muted)]'
+                  }`}
+                />
+                <span>{roleDisplay}</span>
+                {switchingRole ? (
+                  <Loader2 size={11} className="animate-spin text-[var(--color-accent-link)]" />
+                ) : (
+                  <ChevronDown
+                    size={11}
+                    className={`transition-transform duration-150 text-[var(--color-text-muted)] ${roleSwitcherOpen ? 'rotate-180' : ''}`}
+                  />
+                )}
+              </button>
+
+              {/* Role Switcher Menu */}
+              <AnimatePresence>
+                {roleSwitcherOpen && (
+                  <motion.div
+                    ref={roleMenuRef}
+                    variants={popoverVariants}
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                    className="absolute top-[calc(100%+8px)] right-0 w-72 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-2 text-[var(--color-text-primary)] shadow-xl z-[100] flex flex-col gap-1"
+                  >
+                    <div className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)] border-b border-[var(--color-border-subtle)] pb-1.5 mb-1">
+                      Switch Evaluator Persona
+                    </div>
+
+                    {(Object.keys(DEMO_ACCOUNTS) as DemoRoleKey[]).map((rKey) => {
+                      const target = DEMO_ACCOUNTS[rKey]
+                      const isActive = userRole === rKey
+                      return (
+                        <button
+                          key={rKey}
+                          type="button"
+                          onClick={() => handleSwitchDemoRole(rKey)}
+                          disabled={switchingRole !== null}
+                          className={`flex items-start gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer w-full ${
+                            isActive
+                              ? 'bg-[var(--color-accent-subtle)] border border-[var(--color-accent-border)]'
+                              : 'hover:bg-[var(--color-raised)] border border-transparent'
+                          }`}
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${
+                              rKey === 'admin'
+                                ? 'bg-[var(--color-accent)]'
+                                : rKey === 'analyst'
+                                ? 'bg-[var(--color-text-secondary)]'
+                                : 'bg-[var(--color-text-muted)]'
+                            }`}
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold text-[var(--color-text-primary)]">
+                                {target.label}
+                              </span>
+                              {isActive && <Check size={12} className="text-[var(--color-accent-link)]" />}
+                            </div>
+                            <div className="text-[11px] text-[var(--color-text-secondary)] leading-tight mt-0.5 truncate">
+                              {target.desc}
+                            </div>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          ) : (
             <button
-              ref={roleTriggerRef}
               type="button"
-              onClick={() => setRoleSwitcherOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[9px] text-xs font-medium transition-all cursor-pointer bg-[var(--color-raised)] border border-[var(--color-border-subtle)] hover:border-[var(--color-border-strong)] text-[var(--color-text-primary)]"
-              style={{
-                boxShadow: 'inset 0 1px 0 color-mix(in srgb, var(--color-accent-contrast) 6%, transparent)',
-              }}
-              title="Click to switch evaluation persona (Admin, Analyst, Viewer)"
-              aria-label={`Current role: ${roleDisplay}. Click to switch role`}
-              aria-expanded={roleSwitcherOpen}
+              onClick={() => setProfileOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[9px] text-xs font-medium bg-[var(--color-raised)] border border-[var(--color-border-subtle)] text-[var(--color-text-primary)] cursor-pointer hover:border-[var(--color-border-strong)] transition-all"
+              title={`Workspace: ${user?.workspace_name || 'Organization'} · Role: ${roleDisplay}`}
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
@@ -352,73 +441,11 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               />
               <span>{roleDisplay}</span>
-              {switchingRole ? (
-                <Loader2 size={11} className="animate-spin text-[var(--color-accent-link)]" />
-              ) : (
-                <ChevronDown
-                  size={11}
-                  className={`transition-transform duration-150 text-[var(--color-text-muted)] ${roleSwitcherOpen ? 'rotate-180' : ''}`}
-                />
-              )}
+              <span className="hidden xl:inline text-[var(--color-text-muted)] font-normal">
+                · {user?.workspace_name}
+              </span>
             </button>
-
-            {/* Role Switcher Menu */}
-            <AnimatePresence>
-              {roleSwitcherOpen && (
-                <motion.div
-                  ref={roleMenuRef}
-                  variants={popoverVariants}
-                  initial="hidden"
-                  animate="visible"
-                  exit="exit"
-                  className="absolute top-[calc(100%+8px)] right-0 w-72 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-2 text-[var(--color-text-primary)] shadow-xl z-[100] flex flex-col gap-1"
-                >
-                  <div className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)] border-b border-[var(--color-border-subtle)] pb-1.5 mb-1">
-                    Switch Evaluator Persona
-                  </div>
-
-                  {(Object.keys(DEMO_ACCOUNTS) as DemoRoleKey[]).map((rKey) => {
-                    const target = DEMO_ACCOUNTS[rKey]
-                    const isActive = userRole === rKey
-                    return (
-                      <button
-                        key={rKey}
-                        type="button"
-                        onClick={() => handleSwitchDemoRole(rKey)}
-                        disabled={switchingRole !== null}
-                        className={`flex items-start gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer w-full ${
-                          isActive
-                            ? 'bg-[var(--color-accent-subtle)] border border-[var(--color-accent-border)]'
-                            : 'hover:bg-[var(--color-raised)] border border-transparent'
-                        }`}
-                      >
-                        <span
-                          className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${
-                            rKey === 'admin'
-                              ? 'bg-[var(--color-accent)]'
-                              : rKey === 'analyst'
-                              ? 'bg-[var(--color-text-secondary)]'
-                              : 'bg-[var(--color-text-muted)]'
-                          }`}
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-[var(--color-text-primary)]">
-                              {target.label}
-                            </span>
-                            {isActive && <Check size={12} className="text-[var(--color-accent-link)]" />}
-                          </div>
-                          <div className="text-[11px] text-[var(--color-text-secondary)] leading-tight mt-0.5 truncate">
-                            {target.desc}
-                          </div>
-                        </div>
-                      </button>
-                    )
-                  })}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+          )}
 
           {/* Theme Toggle Button */}
           <button
@@ -489,10 +516,10 @@ export const Header: React.FC<HeaderProps> = ({
                   {/* Zero-Trust Telemetry Credentials & Environment Strip */}
                   <div className="rounded-lg bg-[var(--color-raised)] border border-[var(--color-border-subtle)] p-3 flex flex-col gap-2 text-[11px] font-mono">
                     <div className="flex items-center justify-between">
-                      <span className="text-[var(--color-text-secondary)]">Environment</span>
-                      <span className="font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-status-success-dot)]" />
-                        Default Workspace
+                      <span className="text-[var(--color-text-secondary)]">Workspace</span>
+                      <span className="font-medium text-[var(--color-text-primary)] flex items-center gap-1.5 truncate max-w-[160px]">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-status-success-dot)] flex-shrink-0" />
+                        <span className="truncate">{user?.workspace_name || 'Default Workspace'}</span>
                       </span>
                     </div>
                     <div className="flex items-center justify-between">

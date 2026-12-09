@@ -73,7 +73,7 @@ const navItemVariants: Variants = {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQuestion }) => {
-  const { user } = useAuth()
+  const { user, isOfflineDemo } = useAuth()
   const isAdmin = user?.role === 'admin'
 
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() => {
@@ -115,6 +115,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
   const [dataHealthCount, setDataHealthCount] = useState<number>(0)
   const [anomaliesCount, setAnomaliesCount] = useState<number>(0)
   const [activeSource, setActiveSource] = useState<ActiveDataSourceResponse | null>(null)
+  const [sourceLoaded, setSourceLoaded] = useState<boolean>(() => isOfflineDemo)
   const [isSchemasOpen, setIsSchemasOpen] = useState<boolean>(false)
 
   const toggleCollapsed = () => {
@@ -155,12 +156,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
     let isMounted = true
 
     async function loadTelemetry() {
+      if (isOfflineDemo) {
+        if (isMounted) {
+          setSourceLoaded(true)
+          setDataHealthCount(6)
+          setAnomaliesCount(375)
+        }
+        return
+      }
       let src: ActiveDataSourceResponse | null = null
       try {
         src = await fetchActiveDataSource()
         if (isMounted) setActiveSource(src)
       } catch {
         src = null
+      } finally {
+        if (isMounted) setSourceLoaded(true)
       }
 
       const isUnconf = src?.mode === 'unconfigured'
@@ -650,11 +661,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
                     Live schemas
                   </span>
                   <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-[var(--color-raised)] text-[var(--color-text-secondary)] border border-[var(--color-border-subtle)]">
-                    {activeSource?.mode === 'unconfigured'
-                      ? '0 tables'
-                      : activeSource?.mode === 'connected'
-                        ? `${activeSource.tables.length} tables`
-                        : `${PINNED_TABLES.length} tables`}
+                    {!sourceLoaded
+                      ? '...'
+                      : activeSource?.mode === 'unconfigured'
+                        ? '0 tables'
+                        : activeSource?.mode === 'connected'
+                          ? `${activeSource.tables.length} tables`
+                          : `${PINNED_TABLES.length} tables`}
                   </span>
                 </div>
                 <ChevronDown
@@ -666,7 +679,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
 
               {isSchemasOpen && (
                 <div className="space-y-0.5 mt-1 px-1">
-                  {activeSource?.mode === 'unconfigured' ? (
+                  {!sourceLoaded ? (
+                    <div className="px-2.5 py-1.5 text-[11px] text-[var(--color-text-muted)]">
+                      Checking workspace schema...
+                    </div>
+                  ) : activeSource?.mode === 'unconfigured' ? (
                     <div className="px-2.5 py-1.5 text-[11px] text-[var(--color-text-muted)]">
                       No database connected yet
                     </div>
@@ -721,11 +738,23 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
               type="button"
               onClick={() => handleSelectNav('data-sources')}
               className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-[var(--color-surface)] transition-colors cursor-pointer group relative"
-              title="PostgreSQL 16 Read-Only • Dedicated SELECT Replica"
-              aria-label="PostgreSQL Read-Only Kernel Active"
+              title={
+                activeSource?.mode === 'unconfigured'
+                  ? 'No Database Connected • Click to configure'
+                  : activeSource?.mode === 'connected'
+                    ? `${activeSource.name} • Read-Only`
+                    : 'PostgreSQL 16 Read-Only • Dedicated SELECT Replica'
+              }
+              aria-label="Database Connection Status"
             >
               <span className="relative flex h-2 w-2">
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--color-status-success-dot)]" />
+                <span
+                  className={`relative inline-flex rounded-full h-2 w-2 ${
+                    activeSource?.mode === 'unconfigured'
+                      ? 'bg-[var(--color-status-warning-dot)]'
+                      : 'bg-[var(--color-status-success-dot)]'
+                  }`}
+                />
               </span>
             </button>
             <button
@@ -745,14 +774,34 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
             title="Inspect Data Sources & Kernel Topology"
           >
             <div className="relative flex h-2 w-2 flex-shrink-0">
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--color-status-success-dot)]" />
+              <span
+                className={`relative inline-flex rounded-full h-2 w-2 ${
+                  activeSource?.mode === 'unconfigured'
+                    ? 'bg-[var(--color-status-warning-dot)]'
+                    : 'bg-[var(--color-status-success-dot)]'
+                }`}
+              />
             </div>
             <div className="flex flex-col min-w-0 flex-1">
               <div className="text-[12px] font-medium text-[var(--color-text-primary)] truncate tracking-tight">
-                PostgreSQL Read-Only
+                {!sourceLoaded
+                  ? 'Checking connection...'
+                  : activeSource?.mode === 'unconfigured'
+                    ? 'No Database Connected'
+                    : activeSource?.mode === 'connected'
+                      ? `${activeSource.name} (Read-Only)`
+                      : 'PostgreSQL Read-Only'}
               </div>
               <div className="text-xs text-[var(--color-text-secondary)] truncate mt-0.5">
-                Read-only · Sample query: 1.4 ms
+                {!sourceLoaded
+                  ? 'Verifying workspace target'
+                  : activeSource?.mode === 'unconfigured'
+                    ? 'Click to connect or load sandbox'
+                    : activeSource?.mode === 'connected'
+                      ? `${activeSource.database_name || 'PostgreSQL'} · ${activeSource.tables.length} tables`
+                      : isOfflineDemo
+                        ? 'Offline Demo · Browser synthetic'
+                        : 'Demo Sandbox · SELECT-only'}
               </div>
             </div>
           </div>

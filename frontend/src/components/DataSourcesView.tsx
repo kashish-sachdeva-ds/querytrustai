@@ -164,6 +164,8 @@ export const DataSourcesView: React.FC = () => {
       setFormPassword('')
       setTestResult(null)
       await loadData()
+      window.dispatchEvent(new CustomEvent('querytrust:refresh-overview'))
+      window.dispatchEvent(new CustomEvent('querytrust:refresh-data-source'))
       setNotification({
         type: 'success',
         message: `Successfully connected and introspected '${created.name}' (${created.table_count} tables). It is now ready for Natural-Language Analytics.`,
@@ -184,6 +186,8 @@ export const DataSourcesView: React.FC = () => {
       const updatedActive = await activateDataSource(sourceId)
       setActiveSource(updatedActive)
       await loadData()
+      window.dispatchEvent(new CustomEvent('querytrust:refresh-overview'))
+      window.dispatchEvent(new CustomEvent('querytrust:refresh-data-source'))
       setNotification({
         type: 'success',
         message: `Activated database '${updatedActive.name}'. All Ask Data queries will now run against this schema.`,
@@ -204,6 +208,8 @@ export const DataSourcesView: React.FC = () => {
       const updatedActive = await activateSandboxDataSource()
       setActiveSource(updatedActive)
       await loadData()
+      window.dispatchEvent(new CustomEvent('querytrust:refresh-overview'))
+      window.dispatchEvent(new CustomEvent('querytrust:refresh-data-source'))
       setNotification({
         type: 'success',
         message: 'Switched back to the pre-loaded Networking Demo Sandbox (Synthetic Telemetry & Assets).',
@@ -223,6 +229,8 @@ export const DataSourcesView: React.FC = () => {
     try {
       const synced = await syncDataSourceSchema(sourceId)
       await loadData()
+      window.dispatchEvent(new CustomEvent('querytrust:refresh-overview'))
+      window.dispatchEvent(new CustomEvent('querytrust:refresh-data-source'))
       setNotification({
         type: 'success',
         message: `Schema re-synchronized for '${synced.name}': discovered ${synced.table_count} tables and ${synced.column_count} columns.`,
@@ -245,6 +253,8 @@ export const DataSourcesView: React.FC = () => {
     try {
       await deleteDataSource(sourceId)
       await loadData()
+      window.dispatchEvent(new CustomEvent('querytrust:refresh-overview'))
+      window.dispatchEvent(new CustomEvent('querytrust:refresh-data-source'))
       setNotification({
         type: 'success',
         message: `Removed data source '${name}'.`,

@@ -376,7 +376,7 @@ interface AskDataViewProps {
 }
 
 export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => {
-  const { user, isOfflineDemo, logout } = useAuth()
+  const { user, isOfflineDemo, logout, exitDemoMode } = useAuth()
   const isViewer = user?.role === 'viewer'
 
   // Input & Execution State
@@ -473,22 +473,28 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
   }, [initialQuestion])
 
   useEffect(() => {
-    loadSessions()
-    if (!isOfflineDemo) {
-      fetchActiveDataSource()
-        .then((ds) => {
-          setActiveDataSource(ds)
-          const lowerTables = new Set((ds.tables || []).map((t) => t.toLowerCase()))
-          const isFleet = lowerTables.has('devices') && lowerTables.has('sites') && lowerTables.has('service_events')
-          if ((ds.mode === 'connected' && !isFleet) || ds.mode === 'unconfigured') {
-            setMessages((prev) =>
-              prev.length === 2 && prev[0]?.id === 'msg-default-1' ? [] : prev
-            )
-            setFocusedRunId((prev) => (prev === 'run-init-governed-default' ? null : prev))
-          }
-        })
-        .catch(() => {})
+    const syncActiveSchema = () => {
+      loadSessions()
+      if (!isOfflineDemo) {
+        fetchActiveDataSource()
+          .then((ds) => {
+            setActiveDataSource(ds)
+            const lowerTables = new Set((ds.tables || []).map((t) => t.toLowerCase()))
+            const isFleet = lowerTables.has('devices') && lowerTables.has('sites') && lowerTables.has('service_events')
+            if ((ds.mode === 'connected' && !isFleet) || ds.mode === 'unconfigured') {
+              setMessages((prev) =>
+                prev.length === 2 && prev[0]?.id === 'msg-default-1' ? [] : prev
+              )
+              setFocusedRunId((prev) => (prev === 'run-init-governed-default' ? null : prev))
+            }
+          })
+          .catch(() => {})
+      }
     }
+
+    syncActiveSchema()
+    window.addEventListener('querytrust:refresh-data-source', syncActiveSchema)
+    return () => window.removeEventListener('querytrust:refresh-data-source', syncActiveSchema)
   }, [isOfflineDemo])
 
   const loadSessions = async () => {
@@ -845,18 +851,30 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
     <div className="ask-studio-root">
       {/* ─── 1. HEADER (Matching Fleet Overview & Design Tokens) ─── */}
       <header className="studio-header-block">
-        <div className="studio-meta-line">
-          {isOfflineDemo
-            ? 'Offline Demo Mode · Browser synthetic sample · Sign in for 5,000-row PostgreSQL'
-            : activeDataSource?.mode === 'unconfigured'
-              ? `Workspace: ${activeDataSource.workspace_name} · No database connected yet`
-              : isCustomExternalDb && activeDataSource
-                ? `PostgreSQL (read-only) · ${activeDataSource.name} (${activeDataSource.database_name}) · ${displayedSchemaTables.length} tables connected`
-                : `PostgreSQL 16 (read-only) · ${
-                    activePreview && !activePreview.is_demo_mode
-                      ? `${activePreview.provider} (${activePreview.model})`
-                      : 'Demo NL-to-SQL engine'
-                  } · ${displayedSchemaTables.length} tables connected`}
+        <div className="studio-meta-line" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <span>
+            {isOfflineDemo
+              ? 'Offline Demo Mode · Browser synthetic sample · Sign in to query live Neon / PostgreSQL DB'
+              : activeDataSource?.mode === 'unconfigured'
+                ? `Workspace: ${activeDataSource.workspace_name} · No database connected yet`
+                : isCustomExternalDb && activeDataSource
+                  ? `PostgreSQL (read-only) · ${activeDataSource.name} (${activeDataSource.database_name}) · ${displayedSchemaTables.length} tables connected`
+                  : `PostgreSQL 16 (read-only) · ${
+                      activePreview && !activePreview.is_demo_mode
+                        ? `${activePreview.provider} (${activePreview.model})`
+                        : 'Demo NL-to-SQL engine'
+                    } · ${displayedSchemaTables.length} tables connected`}
+          </span>
+          {isOfflineDemo && (
+            <button
+              type="button"
+              className="studio-pill-btn primary"
+              style={{ padding: '2px 10px', fontSize: '11px' }}
+              onClick={() => exitDemoMode()}
+            >
+              Connect live session →
+            </button>
+          )}
         </div>
         <h1 className="studio-page-title">Query Studio</h1>
         <p className="studio-page-desc">
@@ -1069,7 +1087,11 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
                 setInputQuestion(e.target.value)
                 if (emptyInputHint) setEmptyInputHint(null)
               }}
-              placeholder="Ask anything about fleet equipment, sites, or telemetry in plain English..."
+              placeholder={
+                isCustomExternalDb && activeDataSource
+                  ? `Ask anything across ${displayedSchemaTables.map((t) => t.name).join(', ')} in ${activeDataSource.name}...`
+                  : 'Ask anything about fleet equipment, sites, or telemetry in plain English...'
+              }
               className="studio-prompt-input"
               aria-label="Ask equipment intelligence question"
             />

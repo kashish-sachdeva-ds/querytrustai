@@ -133,7 +133,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCommandPalette,
   onOpenOnboarding,
 }) => {
-  const { user, logout, enterDemoMode } = useAuth()
+  const { user, logout, login, enterDemoMode } = useAuth()
   const { theme, toggleTheme } = useTheme()
 
   const [roleSwitcherOpen, setRoleSwitcherOpen] = useState(false)
@@ -193,7 +193,14 @@ export const Header: React.FC<HeaderProps> = ({
   const handleSwitchDemoRole = async (targetRole: DemoRoleKey) => {
     try {
       setSwitchingRole(targetRole)
-      enterDemoMode(targetRole)
+      const target = DEMO_ACCOUNTS[targetRole]
+      try {
+        await login(target.email, target.pass)
+        window.dispatchEvent(new CustomEvent('querytrust:refresh-overview'))
+        window.dispatchEvent(new CustomEvent('querytrust:refresh-data-source'))
+      } catch {
+        enterDemoMode(targetRole)
+      }
       setRoleSwitcherOpen(false)
     } finally {
       setSwitchingRole(null)

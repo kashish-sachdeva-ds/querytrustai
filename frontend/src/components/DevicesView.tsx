@@ -190,7 +190,7 @@ export const DevicesView: React.FC<DevicesViewProps> = ({ onAskQuestion }) => {
     fetchActiveDataSource()
       .then((src) => {
         setActiveSource(src)
-        if (src.mode === 'connected' && !src.tables.includes('devices')) {
+        if (src.mode === 'unconfigured' || (src.mode === 'connected' && !src.tables.includes('devices'))) {
           setCatalogTab('schema')
         }
         if (src.schema_details && src.schema_details.length > 0) {
@@ -502,12 +502,16 @@ export const DevicesView: React.FC<DevicesViewProps> = ({ onAskQuestion }) => {
               <div className="schema-source-header">
                 <span className={`schema-status-badge ${activeSource?.mode === 'connected' ? 'connected' : 'sandbox'}`}>
                   <span className="status-dot-indicator" />
-                  {activeSource?.mode === 'connected' ? 'Active Enterprise Database' : 'Demo Sandbox Catalog'}
+                  {activeSource?.mode === 'connected'
+                    ? 'Active Enterprise Database'
+                    : activeSource?.mode === 'unconfigured'
+                      ? 'Workspace Not Configured'
+                      : 'Demo Sandbox Catalog'}
                 </span>
                 <span className="schema-source-title">{activeSource?.name ?? 'Synthetic Networking Sandbox'}</span>
               </div>
               <p className="schema-source-meta">
-                Database: <code>{activeSource?.database_name ?? 'querytrust'}</code> &bull; Engine: <code>{activeSource?.db_type ?? 'postgresql'}</code> &bull; Tables: <strong>{activeSource?.table_count ?? 4}</strong> &bull; Columns: <strong>{activeSource?.column_count ?? 28}</strong>
+                Database: <code>{activeSource?.mode === 'unconfigured' ? 'none' : (activeSource?.database_name ?? 'querytrust')}</code> &bull; Engine: <code>{activeSource?.db_type ?? 'postgresql'}</code> &bull; Tables: <strong>{activeSource?.table_count ?? 4}</strong> &bull; Columns: <strong>{activeSource?.column_count ?? 28}</strong>
               </p>
             </div>
             {onAskQuestion && (

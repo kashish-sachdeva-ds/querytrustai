@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
+  Database,
   Zap,
   Search,
   Flame,
@@ -12,8 +13,10 @@ import {
 import {
   fetchAnomalySummary,
   fetchCurrentUnusualActivity,
+  fetchActiveDataSource,
   runAnomalyScan,
   trainAnomalyModel,
+  type ActiveDataSourceResponse,
   type ModelMetadataResponse,
   type AnomalyItem,
   type AnomalyScanResponse,
@@ -147,6 +150,7 @@ export const AnomalyMonitorView: React.FC<AnomalyMonitorViewProps> = ({ onOpenDe
   const [scanResult, setScanResult] = useState<AnomalyScanResponse | null>(INITIAL_SCAN_RESPONSE)
   const [anomalies, setAnomalies] = useState<AnomalyItem[]>(INITIAL_ANOMALIES)
   const [allScanAnomalies, setAllScanAnomalies] = useState<AnomalyItem[]>(INITIAL_ANOMALIES)
+  const [activeSource, setActiveSource] = useState<ActiveDataSourceResponse | null>(null)
   const [_isLoadingMeta, setIsLoadingMeta] = useState(false)
   const [isScanning, setIsScanning] = useState(false)
   const [isTraining, setIsTraining] = useState(false)
@@ -160,11 +164,30 @@ export const AnomalyMonitorView: React.FC<AnomalyMonitorViewProps> = ({ onOpenDe
 
   const canManageScan = user?.role === 'admin' || user?.role === 'analyst'
   const canTrain = canManageScan
+  const lowerTables = new Set((activeSource?.tables || []).map((t) => t.toLowerCase()))
+  const isUnconfigured = activeSource?.mode === 'unconfigured'
+  const isCustomExternal =
+    activeSource?.mode === 'connected' &&
+    activeSource.tables.length > 0 &&
+    !(lowerTables.has('devices') && lowerTables.has('sites') && lowerTables.has('service_events'))
 
   const loadInitialData = async () => {
     setIsLoadingMeta(viewMode === 'expert')
     setErrorMessage(null)
     try {
+      const activeSrc = await fetchActiveDataSource().catch(() => null)
+      if (activeSrc) setActiveSource(activeSrc)
+      const srcLower = new Set((activeSrc?.tables || []).map((t) => t.toLowerCase()))
+      const customExt =
+        activeSrc?.mode === 'connected' &&
+        activeSrc.tables.length > 0 &&
+        !(srcLower.has('devices') && srcLower.has('sites') && srcLower.has('service_events'))
+      if (activeSrc?.mode === 'unconfigured' || customExt) {
+        setScanResult(null)
+        setAllScanAnomalies([])
+        setAnomalies([])
+        return
+      }
       if (viewMode === 'expert') {
         const meta = await fetchAnomalySummary().catch(() => null)
         if (meta) setModelMeta(meta)
@@ -187,6 +210,16 @@ export const AnomalyMonitorView: React.FC<AnomalyMonitorViewProps> = ({ onOpenDe
   useEffect(() => {
     loadInitialData()
   }, [viewMode, canManageScan])
+
+  useEffect(() => {
+    const refresh = () => loadInitialData()
+    window.addEventListener('querytrust:refresh-overview', refresh)
+    window.addEventListener('querytrust:refresh-data-source', refresh)
+    return () => {
+      window.removeEventListener('querytrust:refresh-overview', refresh)
+      window.removeEventListener('querytrust:refresh-data-source', refresh)
+    }
+  }, [])
 
   // Instant Sensitivity Preset Switcher
   const handleSelectPreset = (preset: SensitivityPreset) => {
@@ -316,6 +349,49 @@ export const AnomalyMonitorView: React.FC<AnomalyMonitorViewProps> = ({ onOpenDe
         </div>
       )}
 
+      {isUnconfigured || isCustomExternal ? (
+        <div
+          style={{
+            backgroundColor: 'var(--color-surface)',
+            border: '1px solid var(--color-border-subtle)',
+            borderRadius: 'var(--radius-container)',
+            padding: '28px 24px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '16px',
+          }}
+        >
+          <div
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 'var(--radius-control)',
+              backgroundColor: 'var(--color-accent-subtle)',
+              border: '1px solid var(--color-accent-border)',
+              color: 'var(--color-accent-link)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Database size={18} />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 600, color: 'var(--color-text-primary)' }}>
+              {isUnconfigured
+                ? `No telemetry stream connected to ${user?.workspace_name || 'this workspace'} yet`
+                : 'IsolationForest telemetry monitor applies to the Fleet Sandbox'}
+            </h3>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)', lineHeight: 1.5, maxWidth: 680 }}>
+              {isUnconfigured
+                ? 'Load the Demo Fleet Sandbox from Fleet Overview or connect a fleet telemetry database in Sources & Kernel before running IsolationForest anomaly scans.'
+                : `Your active database (${activeSource?.name}) does not contain fleet telemetry_readings metrics. Switch back to the Demo Sandbox in Sources & Kernel to explore hardware telemetry outliers, or use Query Studio to query your connected tables.`}
+            </p>
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Interactive Anomaly Horizon / Scatter Distribution Band */}
       <div
         style={{
@@ -867,6 +943,8 @@ export const AnomalyMonitorView: React.FC<AnomalyMonitorViewProps> = ({ onOpenDe
           onOpenDevice(devId)
         }}
       />
+      </>
+      )}
     </div>
   )
 }

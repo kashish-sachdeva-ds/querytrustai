@@ -19,6 +19,8 @@ import { useAuth } from '../context/AuthContext'
 import {
   fetchDataQualitySummary,
   fetchAnomalySummary,
+  fetchActiveDataSource,
+  type ActiveDataSourceResponse,
 } from '../api/client'
 import { QueryTrustLogo } from './QueryTrustLogo'
 import './LinearShell.css'
@@ -110,8 +112,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
   }, [])
 
   // Dynamic alert counts from live backend APIs
-  const [dataHealthCount, setDataHealthCount] = useState<number>(6)
-  const [anomaliesCount, setAnomaliesCount] = useState<number>(375)
+  const [dataHealthCount, setDataHealthCount] = useState<number>(0)
+  const [anomaliesCount, setAnomaliesCount] = useState<number>(0)
+  const [activeSource, setActiveSource] = useState<ActiveDataSourceResponse | null>(null)
   const [isSchemasOpen, setIsSchemasOpen] = useState<boolean>(false)
 
   const toggleCollapsed = () => {
@@ -147,18 +150,41 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
     }
   }, [isMobileViewport])
 
-  // Load live hygiene & anomaly defect counts
+  // Load live hygiene, anomaly defect counts & active workspace data source
   useEffect(() => {
     let isMounted = true
 
     async function loadTelemetry() {
+      let src: ActiveDataSourceResponse | null = null
+      try {
+        src = await fetchActiveDataSource()
+        if (isMounted) setActiveSource(src)
+      } catch {
+        src = null
+      }
+
+      const isUnconf = src?.mode === 'unconfigured'
+      const lowerTables = new Set((src?.tables || []).map((t) => t.toLowerCase()))
+      const isCustomExt =
+        src?.mode === 'connected' &&
+        src.tables.length > 0 &&
+        !(lowerTables.has('devices') && lowerTables.has('sites') && lowerTables.has('service_events'))
+
+      if (isUnconf || isCustomExt) {
+        if (isMounted) {
+          setDataHealthCount(0)
+          setAnomaliesCount(0)
+        }
+        return
+      }
+
       try {
         const dq = await fetchDataQualitySummary()
-        if (isMounted && dq?.total_findings) {
-          setDataHealthCount(dq.total_findings)
+        if (isMounted && dq) {
+          setDataHealthCount(dq.total_findings ?? 0)
         }
       } catch {
-        // default preserved
+        // leave 0 on error
       }
 
       try {
@@ -166,18 +192,23 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
         const count =
           anom?.metrics?.detected_outliers_count ??
           anom?.metrics?.known_injected_outliers_count ??
-          375
+          0
         if (isMounted) setAnomaliesCount(count)
       } catch {
-        // default preserved
+        // leave 0 on error
       }
     }
 
     loadTelemetry()
+    const handleRefresh = () => loadTelemetry()
+    window.addEventListener('querytrust:refresh-overview', handleRefresh)
+    window.addEventListener('querytrust:refresh-data-source', handleRefresh)
     return () => {
       isMounted = false
+      window.removeEventListener('querytrust:refresh-overview', handleRefresh)
+      window.removeEventListener('querytrust:refresh-data-source', handleRefresh)
     }
-  }, [])
+  }, [user?.workspace_name])
 
   const handleSelectNav = (tab: ActiveTab) => {
     setMobileOpen(false)
@@ -619,7 +650,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
                     Live schemas
                   </span>
                   <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-[var(--color-raised)] text-[var(--color-text-secondary)] border border-[var(--color-border-subtle)]">
-                    4 tables
+                    {activeSource?.mode === 'unconfigured'
+                      ? '0 tables'
+                      : activeSource?.mode === 'connected'
+                        ? `${activeSource.tables.length} tables`
+                        : `${PINNED_TABLES.length} tables`}
                   </span>
                 </div>
                 <ChevronDown
@@ -631,28 +666,46 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab, onAskQ
 
               {isSchemasOpen && (
                 <div className="space-y-0.5 mt-1 px-1">
-                  {PINNED_TABLES.map((t) => (
-                    <button
-                      key={t.name}
-                      type="button"
-                      onClick={() => {
-                        setMobileOpen(false)
-                        if (onAskQuestion) {
-                          onAskQuestion(t.query)
-                        } else {
-                          handleSelectNav('devices')
-                        }
-                      }}
-                      className="group flex items-center justify-between w-full h-7 px-2.5 rounded-md text-[11px] font-mono text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-raised)] transition-all cursor-pointer text-left"
-                      title={`Click to query ${t.schema}.${t.name} (${t.rows} rows)`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Table2 size={12} strokeWidth={1.5} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-accent-link)] transition-colors flex-shrink-0" />
-                        <span className="truncate">{t.name}</span>
-                      </div>
-                      <span className="text-[10px] text-[var(--color-text-muted)] font-mono flex-shrink-0">{t.rows}</span>
-                    </button>
-                  ))}
+                  {activeSource?.mode === 'unconfigured' ? (
+                    <div className="px-2.5 py-1.5 text-[11px] text-[var(--color-text-muted)]">
+                      No database connected yet
+                    </div>
+                  ) : (
+                    (activeSource?.mode === 'connected' && activeSource.tables.length > 0
+                      ? activeSource.tables.map((tbl) => {
+                          const detail = activeSource.schema_details?.find((d) => d.table_name === tbl)
+                          const cols = detail?.columns?.length
+                          return {
+                            name: tbl,
+                            schema: 'public',
+                            rows: cols ? `${cols} cols` : 'Live',
+                            query: `Show top 20 records from ${tbl}`,
+                          }
+                        })
+                      : PINNED_TABLES
+                    ).map((t) => (
+                      <button
+                        key={t.name}
+                        type="button"
+                        onClick={() => {
+                          setMobileOpen(false)
+                          if (onAskQuestion) {
+                            onAskQuestion(t.query)
+                          } else {
+                            handleSelectNav('devices')
+                          }
+                        }}
+                        className="group flex items-center justify-between w-full h-7 px-2.5 rounded-md text-[11px] font-mono text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-raised)] transition-all cursor-pointer text-left"
+                        title={`Click to query ${t.schema}.${t.name}`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Table2 size={12} strokeWidth={1.5} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-accent-link)] transition-colors flex-shrink-0" />
+                          <span className="truncate">{t.name}</span>
+                        </div>
+                        <span className="text-[10px] text-[var(--color-text-muted)] font-mono flex-shrink-0">{t.rows}</span>
+                      </button>
+                    ))
+                  )}
                 </div>
               )}
             </motion.div>

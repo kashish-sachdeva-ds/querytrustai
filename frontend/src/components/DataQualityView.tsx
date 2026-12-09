@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import {
   CheckCircle2,
   AlertTriangle,
+  Database,
   X,
   RefreshCw,
   Terminal,
@@ -17,8 +18,10 @@ import {
   fetchDataQualitySummary,
   runDataQualityProfile,
   fetchDataQualityFindings,
+  fetchActiveDataSource,
   type DataQualityRunSummary,
   type DataQualityFindingItem,
+  type ActiveDataSourceResponse,
 } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { withLayoutTransition } from '../motion'
@@ -191,6 +194,7 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
   const [summary, setSummary] = useState<DataQualityRunSummary | null>(INITIAL_DATA_QUALITY_SUMMARY)
   const [findings, setFindings] = useState<DataQualityFindingItem[]>(INITIAL_DATA_QUALITY_FINDINGS)
   const [totalFindings, setTotalFindings] = useState(INITIAL_DATA_QUALITY_FINDINGS.length)
+  const [activeSource, setActiveSource] = useState<ActiveDataSourceResponse | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isRunningProfile, setIsRunningProfile] = useState(false)
   const [scanProgress, setScanProgress] = useState(0)
@@ -208,12 +212,25 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
   } | null>(null)
 
   const canRunProfile = user?.role === 'admin' || user?.role === 'analyst'
+  const lowerTables = new Set((activeSource?.tables || []).map((t) => t.toLowerCase()))
+  const isUnconfigured = activeSource?.mode === 'unconfigured'
+  const isCustomExternal =
+    activeSource?.mode === 'connected' &&
+    activeSource.tables.length > 0 &&
+    !(lowerTables.has('devices') && lowerTables.has('sites') && lowerTables.has('service_events'))
+  const isFleetDataHealthAvailable = !isUnconfigured && !isCustomExternal && (summary?.total_records_analyzed ?? 0) > 0
 
   const loadData = async () => {
     setErrorMessage(null)
     try {
-      const sum = await fetchDataQualitySummary()
-      withLayoutTransition(() => setSummary(sum))
+      const [sum, activeSrc] = await Promise.all([
+        fetchDataQualitySummary(),
+        fetchActiveDataSource().catch(() => null),
+      ])
+      withLayoutTransition(() => {
+        setSummary(sum)
+        if (activeSrc) setActiveSource(activeSrc)
+      })
       const res = await fetchDataQualityFindings(
         severityFilter === 'all' ? undefined : severityFilter,
         tableFilter === 'all' ? undefined : tableFilter,
@@ -234,6 +251,16 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
   useEffect(() => {
     loadData()
   }, [severityFilter, tableFilter])
+
+  useEffect(() => {
+    const refresh = () => loadData()
+    window.addEventListener('querytrust:refresh-overview', refresh)
+    window.addEventListener('querytrust:refresh-data-source', refresh)
+    return () => {
+      window.removeEventListener('querytrust:refresh-overview', refresh)
+      window.removeEventListener('querytrust:refresh-data-source', refresh)
+    }
+  }, [])
 
   useEffect(() => {
     replaceUrlParams({
@@ -327,7 +354,7 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
             <button
               className="btn btn-primary"
               onClick={handleRunProfile}
-              disabled={isRunningProfile || !canRunProfile}
+              disabled={isRunningProfile || !canRunProfile || isUnconfigured || isCustomExternal}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -477,6 +504,54 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
         </div>
       )}
 
+      {/* Unconfigured or External Non-Fleet Scope Notice */}
+      {(isUnconfigured || isCustomExternal || (summary && summary.total_records_analyzed === 0)) ? (
+        <div
+          style={{
+            backgroundColor: 'var(--color-surface)',
+            border: '1px solid var(--color-border-subtle)',
+            borderRadius: 'var(--radius-container)',
+            padding: '28px 24px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '16px',
+          }}
+        >
+          <div
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 'var(--radius-control)',
+              backgroundColor: 'var(--color-accent-subtle)',
+              border: '1px solid var(--color-accent-border)',
+              color: 'var(--color-accent-link)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Database size={18} />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 600, color: 'var(--color-text-primary)' }}>
+              {isUnconfigured
+                ? `No database connected to ${user?.workspace_name || 'this workspace'} yet`
+                : isCustomExternal
+                  ? `Data Health rules apply to the Fleet Sandbox schema`
+                  : 'No data health scan results recorded yet'}
+            </h3>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--color-text-secondary)', lineHeight: 1.5, maxWidth: 680 }}>
+              {isUnconfigured
+                ? 'Load the Demo Fleet Sandbox from Fleet Overview or connect PostgreSQL in Sources & Kernel before inspecting data quality findings.'
+                : isCustomExternal
+                  ? `Your active source (${activeSource?.name}) uses a custom schema (${activeSource?.tables.join(', ')}). Integrity rules DQ-001 through DQ-006 target devices and telemetry_readings. Use Query Studio for live SQL checks on your connected tables.`
+                  : 'Run a health scan once your workspace has data loaded to profile rows and flag integrity findings.'}
+            </p>
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Unified 5-Cell Hairline Telemetry Strip (Clean Geist Tabular Figures + 6px Status Dots) */}
       <div className="dq-kpi-grid" aria-label="Data health key indicators">
         <div className="dq-kpi-cell">
@@ -485,15 +560,19 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
             <span>Overall health score</span>
           </div>
           <div className="dq-kpi-value">{summary?.overall_health_score ?? 87.4}%</div>
-          <div className="dq-kpi-sub">Across 30,000 fleet &amp; sensor rows</div>
+          <div className="dq-kpi-sub">
+            Across {(summary?.total_records_analyzed ?? 0).toLocaleString()} scanned rows
+          </div>
         </div>
 
         <div className="dq-kpi-cell">
           <div className="dq-kpi-label">
             <span>Total findings</span>
           </div>
-          <div className="dq-kpi-value">{summary?.total_findings ?? 6}</div>
-          <div className="dq-kpi-sub">5 rules flagged · 1 rule clean</div>
+          <div className="dq-kpi-value">{summary?.total_findings ?? 0}</div>
+          <div className="dq-kpi-sub">
+            {summary?.total_findings ?? 0} rules flagged · {isFleetDataHealthAvailable ? '1 rule clean' : '0 rules scanned'}
+          </div>
         </div>
 
         <div className="dq-kpi-cell">
@@ -501,7 +580,7 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
             <span className="status-dot-6px dot-error" style={{ backgroundColor: 'var(--color-status-error-dot)' }} />
             <span>Critical defects</span>
           </div>
-          <div className="dq-kpi-value">{summary?.critical_count ?? 3}</div>
+          <div className="dq-kpi-value">{summary?.critical_count ?? 0}</div>
           <div className="dq-kpi-sub">Missing serials · Inverted dates</div>
         </div>
 
@@ -510,7 +589,7 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
             <span className="status-dot-6px dot-warning" style={{ backgroundColor: 'var(--color-status-warning-dot)' }} />
             <span>Advisory items</span>
           </div>
-          <div className="dq-kpi-value">{(summary?.high_count ?? 1) + (summary?.medium_count ?? 2)}</div>
+          <div className="dq-kpi-value">{(summary?.high_count ?? 0) + (summary?.medium_count ?? 0) + (summary?.low_count ?? 0)}</div>
           <div className="dq-kpi-sub">Formatting · Missing warranties</div>
         </div>
 
@@ -812,8 +891,9 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
                 })}
 
                 {/* Rule 6 (DQ-006): Passed Check */}
-                {(tableFilter === 'all' || tableFilter === 'telemetry_readings') &&
-                  (severityFilter === 'all') && (
+                {isFleetDataHealthAvailable &&
+                  (tableFilter === 'all' || tableFilter === 'telemetry_readings') &&
+                  severityFilter === 'all' && (
                     <tr key="DQ-006-passed" style={{ background: 'var(--color-status-success-bg)' }}>
                       <td style={{ textAlign: 'center' }}>
                         <CheckCircle2 size={13} style={{ color: 'var(--color-status-success-dot)' }} />
@@ -862,6 +942,8 @@ export const DataQualityView: React.FC<DataQualityViewProps> = ({ onAskQuestion 
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* Example Identifiers Modal */}
       {selectedExamples &&

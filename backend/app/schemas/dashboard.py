@@ -19,6 +19,24 @@ class RecentEventItem(BaseModel):
     opened_at: datetime
 
 
+class ExternalTableSummary(BaseModel):
+    table_name: str
+    row_count: int
+    column_count: int
+
+
+class ExternalSourceSummary(BaseModel):
+    source_id: Optional[str] = None
+    source_name: str
+    database_name: str
+    host: str
+    table_count: int
+    column_count: int
+    total_rows: int
+    tables: List[ExternalTableSummary] = []
+    error_message: Optional[str] = None
+
+
 class DashboardSummaryResponse(BaseModel):
     total_devices: int
     active_devices: int
@@ -32,3 +50,5 @@ class DashboardSummaryResponse(BaseModel):
     warranties_by_bucket: List[MetricItem] = []
     top_sites_by_expiring_warranties: List[MetricItem] = []
     reference_date: str = "2026-10-14"
+    mode: str = "fleet"
+    external_summary: Optional[ExternalSourceSummary] = None

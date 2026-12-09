@@ -1,7 +1,24 @@
 # QueryTrust AI — Build Status
 
-**Last updated:** 2026-12-07  
-**Current milestone:** 67 — Query Studio Compositional NL-to-SQL, Multi-Turn Context & Honest Result States  
+**Last updated:** 2026-12-09  
+**Current milestone:** 68 — External Database Overview Metrics & Cache Invalidation  
+**Overall status:** Updated Overview (`/api/v1/dashboard/summary` and `OverviewView.tsx`) so connecting an external non-fleet PostgreSQL database replaces the hardcoded/sandbox 5,000-device fleet metrics with live introspected database stats:
+1. ✅ **Dashboard Summary Backend (`backend/app/schemas/dashboard.py`, `backend/app/api/v1/dashboard.py`):**
+   - Added `ExternalTableSummary`, `ExternalSourceSummary`, `mode`, and `external_summary` fields to `DashboardSummaryResponse` while keeping all existing fleet fields intact for Fleet Sandbox and fleet-replica connections.
+   - When the active `DataSource` schema is not the fleet schema (`devices`, `sites`, `service_events`), `/api/v1/dashboard/summary` connects read-only (`SET TRANSACTION READ ONLY` + `3000 ms` `statement_timeout`) using `DataSourceConnectionManager.get_engine`, runs `SELECT COUNT(*) FROM "<table>"` over identifier-validated allowlisted tables (`^[A-Za-z_][A-Za-z0-9_]*$`), and returns live table/column/row totals with `mode="external"`.
+2. ✅ **Cache Invalidation (`backend/app/api/v1/data_sources.py`):**
+   - Added `ttl_cache.delete(f"dashboard_summary:{workspace}")` across `create_data_source`, `activate_data_source`, `activate_sandbox`, `sync_data_source_schema`, `delete_data_source`, `seed_workspace_sandbox`, and `reset_workspace_sandbox`.
+3. ✅ **Dynamic External Database Overview UI (`frontend/src/api/client.ts`, `frontend/src/components/OverviewView.tsx`):**
+   - Detected non-fleet external data sources (`mode === 'external'` or active non-fleet schema), updated header/prompt placeholder/starter chips dynamically from introspected tables & columns, replaced the 4 fleet KPIs (`5,000`, `3,019`, `258`, `1,500`) with Connected Tables, Schema Columns, Live Records, and Execution Mode (`READ-ONLY`), and replaced Fleet Signals/hardware blade tabs with a Connected Schema Tables breakdown (`Query table →`) plus an explicit notice for fleet-only modules (`Data Catalog`, `Data Health`, `Anomalies`).
+   - Wired `fetchDashboardSummary(forceRefresh)` so `R` shortcut, retry, and refresh controls pass `refresh=true`.
+4. ✅ **Tests & Verification:**
+   - Added `test_dashboard_summary_switches_for_external_non_fleet_source` in `backend/tests/test_dashboard.py`.
+   - `python -m py_compile` passed cleanly on `backend/app/schemas/dashboard.py`, `backend/app/api/v1/dashboard.py`, `backend/app/api/v1/data_sources.py`, and `backend/tests/test_dashboard.py`. *(Note: `pytest` is not installed in the sandbox Python interpreter and must be run in the host environment.)*
+   - `npm --prefix frontend run lint:hex`: `[PASS]` (`Component Hex Count: 0`).
+   - `npm --prefix frontend run lint`: `Found 0 warnings and 0 errors` (`oxlint`, 87 files).
+   - `npm --prefix frontend run build`: `tsc -b && vite build` passed cleanly (`✓ built in 5.54s`, 2,471 modules).
+
+**Previous milestone:** 67 — Query Studio Compositional NL-to-SQL, Multi-Turn Context & Honest Result States  
 **Overall status:** Resolved why self-typed questions in Query Studio previously returned identical fallback output, and hardened AST/UX honesty across both backend and offline demo paths:
 1. ✅ **Semantic Catalog & SQL Validator (`backend/app/core/semantic_catalog.py`, `backend/app/core/sql_validator.py`):**
    - Added `telemetry_readings` to `ALLOWED_TABLES` and `SEMANTIC_CATALOG` (exposing `recorded_at`, `cpu_percent`, `memory_percent`, `temperature_c`, `packet_loss_percent`, and `latency_ms` while omitting `known_injected_outlier`).

@@ -10,6 +10,7 @@ from app.database import get_db
 from app.models.user import User
 from app.models.data_source import DataSource
 from app.core.auth import get_current_user, require_role, is_demo_workspace
+from app.core.cache import ttl_cache
 from app.schemas.data_source import (
     DataSourceCreate,
     DataSourceUpdate,
@@ -239,6 +240,7 @@ def seed_workspace_sandbox(
 
     db.commit()
     db.refresh(existing)
+    ttl_cache.delete(f"dashboard_summary:{workspace}")
     return build_active_response(workspace, existing)
 
 
@@ -254,6 +256,7 @@ def reset_workspace_sandbox(
         DataSource.name == "Synthetic Networking Sandbox",
     ).delete()
     db.commit()
+    ttl_cache.delete(f"dashboard_summary:{workspace}")
     return build_active_response(workspace, None)
 
 
@@ -384,6 +387,7 @@ def create_data_source(
     db.add(ds)
     db.commit()
     db.refresh(ds)
+    ttl_cache.delete(f"dashboard_summary:{workspace}")
 
     tables = ds.schema_cache.get("table_names", []) if ds.schema_cache else []
     col_count = ds.schema_cache.get("column_count", 0) if ds.schema_cache else 0
@@ -435,6 +439,7 @@ def activate_data_source(
     ds.is_active = True
     db.commit()
     db.refresh(ds)
+    ttl_cache.delete(f"dashboard_summary:{workspace}")
 
     return build_active_response(workspace, ds)
 
@@ -451,6 +456,7 @@ def activate_sandbox(
     workspace = current_admin.workspace_name or "Default Workspace"
     db.query(DataSource).filter(DataSource.workspace_name == workspace).update({"is_active": False})
     db.commit()
+    ttl_cache.delete(f"dashboard_summary:{workspace}")
 
     return build_active_response(workspace, None)
 
@@ -493,6 +499,7 @@ def sync_data_source_schema(
 
     db.commit()
     db.refresh(ds)
+    ttl_cache.delete(f"dashboard_summary:{workspace}")
 
     tables = ds.schema_cache.get("table_names", []) if ds.schema_cache else []
     col_count = ds.schema_cache.get("column_count", 0) if ds.schema_cache else 0
@@ -541,4 +548,5 @@ def delete_data_source(
 
     db.delete(ds)
     db.commit()
+    ttl_cache.delete(f"dashboard_summary:{workspace}")
     return None

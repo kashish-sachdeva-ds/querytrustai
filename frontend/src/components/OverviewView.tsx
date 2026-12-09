@@ -199,7 +199,17 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [seeding, setSeeding] = useState(false)
 
   const isDemo = !user?.workspace_name || user.workspace_name === 'Default Workspace' || (user.email ? user.email.endsWith('@querytrust.local') : false)
-  const isUnconfigured = !isDemo && (activeSource?.mode === 'unconfigured' || (data?.total_devices === 0 && !activeSource))
+  const fleetCoreTables = ['devices', 'sites', 'service_events']
+  const hasExternalActiveSource =
+    activeSource?.mode === 'connected' &&
+    activeSource.tables.length > 0 &&
+    !fleetCoreTables.every((tbl) => activeSource.tables.includes(tbl))
+  const isExternalMode = data?.mode === 'external' || hasExternalActiveSource
+  const externalSummary = data?.external_summary ?? null
+  const isUnconfigured =
+    !isDemo &&
+    !isExternalMode &&
+    (activeSource?.mode === 'unconfigured' || data?.mode === 'unconfigured' || (data?.total_devices === 0 && !activeSource))
 
   const handleSeedSandbox = async () => {
     setSeeding(true)
@@ -219,12 +229,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const lastKeyRef = useRef<{ key: string; time: number }>({ key: '', time: 0 })
   const repairsTableRef = useRef<HTMLElement>(null)
 
-  const loadData = async () => {
+  const loadData = async (forceRefresh = false) => {
     setLoading(true)
     setError(null)
     try {
       const [summary, healthResult, findingsResult, activeSrc] = await Promise.all([
-        fetchDashboardSummary(),
+        fetchDashboardSummary(forceRefresh),
         fetchDataQualitySummary().catch(() => null),
         fetchDataQualityFindings(undefined, 'devices', 1, 50).catch(() => null),
         fetchActiveDataSource().catch(() => null),
@@ -282,7 +292,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   }, [])
 
   useEffect(() => {
-    const refreshOverview = () => loadData()
+    const refreshOverview = () => loadData(true)
     window.addEventListener('querytrust:refresh-overview', refreshOverview)
     return () => window.removeEventListener('querytrust:refresh-overview', refreshOverview)
   }, [])
@@ -305,7 +315,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       // 2. "r" or "R" refreshes overview
       if (event.key.toLowerCase() === 'r' && !isInput) {
         event.preventDefault()
-        loadData()
+        loadData(true)
         return
       }
 
@@ -387,6 +397,66 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       ? 'medium'
       : 'low'
 
+  const extSourceName = externalSummary?.source_name ?? activeSource?.name ?? 'Connected Database'
+  const extDatabaseName = externalSummary?.database_name ?? activeSource?.database_name ?? ''
+  const extHostName = externalSummary?.host ?? activeSource?.host ?? ''
+  const extTableCount = externalSummary?.table_count ?? activeSource?.table_count ?? 0
+  const extColumnCount = externalSummary?.column_count ?? activeSource?.column_count ?? 0
+  const extTotalRows = externalSummary?.total_rows ?? 0
+  const extTables = useMemo(() => {
+    if (externalSummary?.tables && externalSummary.tables.length > 0) {
+      return externalSummary.tables
+    }
+    return (activeSource?.tables || []).map((tname) => ({
+      table_name: tname,
+      row_count: 0,
+      column_count:
+        activeSource?.schema_details?.find((d) => d.table_name === tname)?.columns.length ?? 0,
+    }))
+  }, [externalSummary, activeSource])
+
+  const externalStarterChips = useMemo(() => {
+    if (!isExternalMode || extTables.length === 0) return []
+    const chips: { label: string; query: string }[] = []
+    const first = extTables[0]?.table_name
+    if (first) {
+      chips.push({ label: `Count ${first}`, query: `How many rows are in ${first}?` })
+    }
+    const second = extTables[1]?.table_name || first
+    if (second) {
+      chips.push({ label: `Preview ${second}`, query: `Show top 20 records from ${second}` })
+    }
+    const schemaDetails = activeSource?.schema_details || []
+    let aggChip: { label: string; query: string } | null = null
+    for (const tbl of schemaDetails) {
+      const numCol = tbl.columns.find((c) =>
+        ['integer', 'bigint', 'numeric', 'decimal', 'double', 'real', 'float'].some((t) =>
+          c.data_type.toLowerCase().includes(t)
+        ) && !c.name.endsWith('_id') && c.name !== 'id'
+      )
+      const catCol = tbl.columns.find((c) =>
+        ['character', 'varchar', 'text'].some((t) => c.data_type.toLowerCase().includes(t)) &&
+        !c.name.endsWith('_id') && !c.name.includes('name')
+      ) || tbl.columns.find((c) => ['character', 'varchar', 'text'].some((t) => c.data_type.toLowerCase().includes(t)))
+      if (numCol && catCol) {
+        aggChip = {
+          label: `Sum ${numCol.name} by ${catCol.name}`,
+          query: `Sum ${numCol.name} in ${tbl.table_name} by ${catCol.name}`,
+        }
+        break
+      }
+    }
+    if (aggChip) {
+      chips.push(aggChip)
+    } else if (extTables[2]?.table_name) {
+      chips.push({
+        label: `Preview ${extTables[2].table_name}`,
+        query: `Show top 20 records from ${extTables[2].table_name}`,
+      })
+    }
+    return chips
+  }, [isExternalMode, extTables, activeSource])
+
   const [emptyQuestionHint, setEmptyQuestionHint] = useState<string | null>(null)
 
   const submitQuestion = (event: React.FormEvent) => {
@@ -410,14 +480,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   return (
     <div className="overview-command-center pt-6 scroll-mt-24" aria-busy={loading}>
-      {/* ─── 1. TARGET FLEET OVERVIEW HEADER ─── */}
+      {/* ─── 1. TARGET FLEET / DATABASE OVERVIEW HEADER ─── */}
       <header className="fleet-header-block">
         <div className="fleet-meta-line">
-          {activeSource?.name ? `${activeSource.name} (${activeSource.table_count || 4} tables)` : user?.workspace_name || 'Default workspace'} · Snapshot {lastUpdated || '10:53 AM'}
+          {isExternalMode
+            ? `${extSourceName}${extDatabaseName ? ` (${extDatabaseName})` : ''} · ${extHostName ? `${extHostName} · ` : ''}${extTableCount} tables · Snapshot ${lastUpdated || 'live'}`
+            : `${activeSource?.name ? `${activeSource.name} (${activeSource.table_count || 4} tables)` : user?.workspace_name || 'Default workspace'} · Snapshot ${lastUpdated || '10:53 AM'}`}
         </div>
-        <h1 className="fleet-page-title">Fleet overview</h1>
+        <h1 className="fleet-page-title">{isExternalMode ? 'Database overview' : 'Fleet overview'}</h1>
         <p className="fleet-page-desc">
-          Ask questions about your equipment, sites and telemetry in plain English. Every query runs read-only.
+          {isExternalMode
+            ? `Ask plain-English questions across your connected PostgreSQL schema (${extTables.map((t) => t.table_name).join(', ') || 'introspected tables'}). Every query compiles safely and runs read-only.`
+            : 'Ask questions about your equipment, sites and telemetry in plain English. Every query runs read-only.'}
         </p>
       </header>
 
@@ -504,6 +578,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             placeholder={
               isUnconfigured
                 ? "Connect a database or load sample data to query..."
+                : isExternalMode
+                ? `Ask a question across ${extTableCount} tables (${extColumnCount} columns) in ${extSourceName}...`
                 : "Ask a question across 5,000 devices, 50 sites and telemetry..."
             }
             aria-label="Ask equipment intelligence question"
@@ -528,27 +604,42 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <>
             <div className="fleet-chips-row">
               <span className="fleet-chips-lead">Try</span>
-              <button
-                type="button"
-                className="quick-chip"
-                onClick={() => onAskQuestion('Which devices have warranties ending in the next 30 days?')}
-              >
-                Warranties expiring in 30 days
-              </button>
-              <button
-                type="button"
-                className="quick-chip"
-                onClick={() => onAskQuestion('Find core routers with temperature > 65°C and packet drop rate > 0.05%')}
-              >
-                High-temperature routers (above 65 °C)
-              </button>
-              <button
-                type="button"
-                className="quick-chip"
-                onClick={() => onAskQuestion('List open Critical service events with device model and site location')}
-              >
-                Critical open repair incidents
-              </button>
+              {isExternalMode ? (
+                externalStarterChips.map((chip) => (
+                  <button
+                    key={chip.query}
+                    type="button"
+                    className="quick-chip"
+                    onClick={() => onAskQuestion(chip.query)}
+                  >
+                    {chip.label}
+                  </button>
+                ))
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="quick-chip"
+                    onClick={() => onAskQuestion('Which devices have warranties ending in the next 30 days?')}
+                  >
+                    Warranties expiring in 30 days
+                  </button>
+                  <button
+                    type="button"
+                    className="quick-chip"
+                    onClick={() => onAskQuestion('Find core routers with temperature > 65°C and packet drop rate > 0.05%')}
+                  >
+                    High-temperature routers (above 65 °C)
+                  </button>
+                  <button
+                    type="button"
+                    className="quick-chip"
+                    onClick={() => onAskQuestion('List open Critical service events with device model and site location')}
+                  >
+                    Critical open repair incidents
+                  </button>
+                </>
+              )}
             </div>
 
             <div className="fleet-safety-row">
@@ -558,52 +649,185 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         )}
       </section>
 
-      {/* ─── 3. 4 KPIS IN A SINGLE ROW SEPARATED BY HAIRLINES (Target T1/T2) ─── */}
-      {data && (
-        <section className="fleet-kpis-strip" aria-label="Fleet Overview Key Indicators">
-          <div className="fleet-kpi-col" onClick={() => onNavigate('devices')}>
-            <div className="fleet-kpi-label">Managed fleet</div>
-            <div className="fleet-kpi-value"><AnimatedNumber value={data.total_devices} /></div>
-            <div className="fleet-kpi-sub">{data.total_sites} sites across 3 regions</div>
+      {/* ─── 3. 4 KPIS IN A SINGLE ROW SEPARATED BY HAIRLINES ─── */}
+      {isExternalMode ? (
+        <section className="fleet-kpis-strip" aria-label="Connected Database Key Indicators">
+          <div className="fleet-kpi-col" onClick={() => onNavigate('data-sources')}>
+            <div className="fleet-kpi-label">Connected tables</div>
+            <div className="fleet-kpi-value"><AnimatedNumber value={extTableCount} /></div>
+            <div className="fleet-kpi-sub">In {extDatabaseName || 'PostgreSQL'}</div>
           </div>
 
           <div className="fleet-kpi-divider" />
 
-          <div className="fleet-kpi-col" onClick={() => onNavigate('devices', { status: 'active' })}>
+          <div className="fleet-kpi-col" onClick={() => onNavigate('data-sources')}>
             <div className="fleet-kpi-label">
               <span className="status-dot-6px dot-success" />
-              <span>Active</span>
+              <span>Schema columns</span>
             </div>
-            <div className="fleet-kpi-value"><AnimatedNumber value={data.active_devices} /></div>
-            <div className="fleet-kpi-sub">{activeShare}% of the fleet</div>
+            <div className="fleet-kpi-value"><AnimatedNumber value={extColumnCount} /></div>
+            <div className="fleet-kpi-sub">Introspected &amp; allowlisted</div>
           </div>
 
           <div className="fleet-kpi-divider" />
 
-          <div className="fleet-kpi-col" onClick={() => onAskQuestion('Which devices have warranties ending in the next 30 days?')}>
+          <div
+            className="fleet-kpi-col"
+            onClick={() => extTables[0] && onAskQuestion(`Show top 20 records from ${extTables[0].table_name}`)}
+          >
             <div className="fleet-kpi-label">
-              <span className="status-dot-6px dot-warning" />
-              <span>Needs attention</span>
+              <span className="status-dot-6px dot-success" />
+              <span>Live records</span>
             </div>
-            <div className="fleet-kpi-value"><AnimatedNumber value={urgentWarrantyCount} /></div>
-            <div className="fleet-kpi-sub">Warranties expiring within 30 days</div>
+            <div className="fleet-kpi-value">
+              {externalSummary ? <AnimatedNumber value={extTotalRows} /> : '—'}
+            </div>
+            <div className="fleet-kpi-sub">
+              {externalSummary ? `Across ${extTables.length} queried tables` : 'Counting live rows...'}
+            </div>
           </div>
 
           <div className="fleet-kpi-divider" />
 
-          <div className="fleet-kpi-col" onClick={scrollToRepairs}>
+          <div className="fleet-kpi-col" onClick={() => onNavigate('data-sources')}>
             <div className="fleet-kpi-label">
-              <span className="status-dot-6px dot-error" />
-              <span>Open repairs</span>
+              <span className="status-dot-6px dot-success" />
+              <span>Execution mode</span>
             </div>
-            <div className="fleet-kpi-value"><AnimatedNumber value={data.open_service_events} /></div>
-            <div className="fleet-kpi-sub">Across 1,295 hardware assets</div>
+            <div className="fleet-kpi-value">READ-ONLY</div>
+            <div className="fleet-kpi-sub">SELECT-only · SQLGlot validated</div>
+          </div>
+        </section>
+      ) : (
+        data && (
+          <section className="fleet-kpis-strip" aria-label="Fleet Overview Key Indicators">
+            <div className="fleet-kpi-col" onClick={() => onNavigate('devices')}>
+              <div className="fleet-kpi-label">Managed fleet</div>
+              <div className="fleet-kpi-value"><AnimatedNumber value={data.total_devices} /></div>
+              <div className="fleet-kpi-sub">{data.total_sites} sites across 3 regions</div>
+            </div>
+
+            <div className="fleet-kpi-divider" />
+
+            <div className="fleet-kpi-col" onClick={() => onNavigate('devices', { status: 'active' })}>
+              <div className="fleet-kpi-label">
+                <span className="status-dot-6px dot-success" />
+                <span>Active</span>
+              </div>
+              <div className="fleet-kpi-value"><AnimatedNumber value={data.active_devices} /></div>
+              <div className="fleet-kpi-sub">{activeShare}% of the fleet</div>
+            </div>
+
+            <div className="fleet-kpi-divider" />
+
+            <div className="fleet-kpi-col" onClick={() => onAskQuestion('Which devices have warranties ending in the next 30 days?')}>
+              <div className="fleet-kpi-label">
+                <span className="status-dot-6px dot-warning" />
+                <span>Needs attention</span>
+              </div>
+              <div className="fleet-kpi-value"><AnimatedNumber value={urgentWarrantyCount} /></div>
+              <div className="fleet-kpi-sub">Warranties expiring within 30 days</div>
+            </div>
+
+            <div className="fleet-kpi-divider" />
+
+            <div className="fleet-kpi-col" onClick={scrollToRepairs}>
+              <div className="fleet-kpi-label">
+                <span className="status-dot-6px dot-error" />
+                <span>Open repairs</span>
+              </div>
+              <div className="fleet-kpi-value"><AnimatedNumber value={data.open_service_events} /></div>
+              <div className="fleet-kpi-sub">Across 1,295 hardware assets</div>
+            </div>
+          </section>
+        )
+      )}
+
+      {/* ─── CONNECTED EXTERNAL TABLES BREAKDOWN ─── */}
+      {isExternalMode && (
+        <section className="fleet-signals-section" aria-label="Connected Database Tables">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h2 className="fleet-signals-title" style={{ margin: 0 }}>Connected Schema Tables</h2>
+            <button
+              type="button"
+              className="fleet-signal-review-btn"
+              onClick={() => loadData(true)}
+              disabled={loading}
+            >
+              {loading ? 'Refreshing...' : 'Refresh live counts'}
+            </button>
+          </div>
+
+          {externalSummary?.error_message && (
+            <div className="security-alert-box alert-error" role="alert" style={{ marginBottom: 12 }}>
+              <div className="alert-title">Unable to count remote rows</div>
+              <div className="alert-desc">{externalSummary.error_message}</div>
+            </div>
+          )}
+
+          <div className="fleet-signals-box">
+            {extTables.map((tbl, idx) => (
+              <React.Fragment key={tbl.table_name}>
+                {idx > 0 && <div className="fleet-signal-divider" />}
+                <div className="fleet-signal-row">
+                  <div className="fleet-signal-info">
+                    <div className="fleet-signal-name">{tbl.table_name}</div>
+                    <div className="fleet-signal-desc">
+                      {externalSummary ? `${formatNumber(tbl.row_count)} live rows` : 'Live row count pending'} · {tbl.column_count} columns introspected
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="fleet-signal-review-btn"
+                    onClick={() => onAskQuestion(`Show top 20 records from ${tbl.table_name}`)}
+                  >
+                    Query table →
+                  </button>
+                </div>
+              </React.Fragment>
+            ))}
+
+            {extTables.length === 0 && (
+              <div className="fleet-signal-row">
+                <div className="fleet-signal-info">
+                  <div className="fleet-signal-name">No public base tables found</div>
+                  <div className="fleet-signal-desc">
+                    Check your database permissions or resync the schema in Sources &amp; Kernel.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="fleet-signal-review-btn"
+                  onClick={() => onNavigate('data-sources')}
+                >
+                  Open Sources
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="fleet-signals-box" style={{ marginTop: 16 }}>
+            <div className="fleet-signal-row">
+              <div className="fleet-signal-info">
+                <div className="fleet-signal-name">Fleet modules vs. External database</div>
+                <div className="fleet-signal-desc">
+                  Natural-language queries in Query Studio run directly against {extSourceName}. Specialized views (Data Catalog, Data Health rules, and IsolationForest Telemetry Anomalies) are pre-built for the synthetic Fleet Sandbox, which you can re-enable anytime in Sources &amp; Kernel.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="fleet-signal-review-btn"
+                onClick={() => onNavigate('data-sources')}
+              >
+                Manage Sources
+              </button>
+            </div>
           </div>
         </section>
       )}
 
       {/* ─── 4. SIGNALS SECTION (Target T1/T2) ─── */}
-      {!isUnconfigured && data && (
+      {!isUnconfigured && !isExternalMode && data && (
         <section className="fleet-signals-section" aria-label="Fleet Signals and Diagnostics">
           <h2 className="fleet-signals-title">Signals</h2>
           <div className="fleet-signals-box">
@@ -645,7 +869,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       )}
 
       {/* ─── 4. SEGMENTED SECTION NAVIGATION (Eliminating Clutter) ─── */}
-      {!isUnconfigured && data && (
+      {!isUnconfigured && !isExternalMode && data && (
         <div className="mecha-section-nav">
           <div className="mecha-segmented-control" role="tablist">
             <button
@@ -696,7 +920,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 Sign in again →
               </button>
             ) : null}
-            <button type="button" className="mecha-pill-btn mecha-pill-btn--secondary" onClick={() => loadData()}>
+            <button type="button" className="mecha-pill-btn mecha-pill-btn--secondary" onClick={() => loadData(true)}>
               Retry connection
             </button>
           </div>
@@ -704,7 +928,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       )}
 
       {/* ─── TAB 1: EXECUTIVE BRIEFING ─── */}
-      {data && activeSectionTab === 'briefing' && (
+      {!isUnconfigured && !isExternalMode && data && activeSectionTab === 'briefing' && (
         <div className="mecha-actions-container">
           {/* Animated Hardware Fleet Card beside Executive Briefing */}
           <div className="mb-6 rounded-3xl bg-[var(--color-surface)] border border-[var(--color-border-subtle)] p-6 shadow-xl relative overflow-hidden flex flex-col lg:flex-row items-center justify-between gap-6">
@@ -931,7 +1155,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       )}
 
       {/* ─── TAB 2: FLEET LIFECYCLE & DISTRIBUTION ─── */}
-      {data && activeSectionTab === 'lifecycle' && (
+      {!isUnconfigured && !isExternalMode && data && activeSectionTab === 'lifecycle' && (
         <div className="mecha-actions-container">
           {/* Equipment Lifecycle Distribution Card */}
           <section className="mecha-lifecycle-card" aria-label="Equipment lifecycle breakdown">
@@ -1148,7 +1372,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       )}
 
       {/* ─── TAB 3: GLOBAL TELEMETRY MAP ─── */}
-      {!isUnconfigured && data && activeSectionTab === 'topology' && data.total_devices > 0 && (
+      {!isUnconfigured && !isExternalMode && data && activeSectionTab === 'topology' && data.total_devices > 0 && (
         <section className="mecha-actions-container" aria-label="Global equipment telemetry topology">
           <div className="mecha-lifecycle-card">
             <div className="mecha-lifecycle-header">

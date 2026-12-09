@@ -23,6 +23,24 @@ export interface RecentEventItem {
   opened_at: string
 }
 
+export interface ExternalTableSummary {
+  table_name: string
+  row_count: number
+  column_count: number
+}
+
+export interface ExternalSourceSummary {
+  source_id?: string | null
+  source_name: string
+  database_name: string
+  host: string
+  table_count: number
+  column_count: number
+  total_rows: number
+  tables: ExternalTableSummary[]
+  error_message?: string | null
+}
+
 export interface DashboardSummaryResponse {
   total_devices: number
   active_devices: number
@@ -36,6 +54,8 @@ export interface DashboardSummaryResponse {
   warranties_by_bucket: MetricItem[]
   top_sites_by_expiring_warranties: MetricItem[]
   reference_date: string
+  mode?: 'fleet' | 'external' | 'unconfigured' | string
+  external_summary?: ExternalSourceSummary | null
 }
 
 export interface UserPublic {
@@ -540,8 +560,9 @@ export async function apiLogout(): Promise<void> {
   }
 }
 
-export async function fetchDashboardSummary(): Promise<DashboardSummaryResponse> {
-  const res = await authFetch(`${API_BASE}/dashboard/summary`)
+export async function fetchDashboardSummary(refresh = false): Promise<DashboardSummaryResponse> {
+  const url = refresh ? `${API_BASE}/dashboard/summary?refresh=true` : `${API_BASE}/dashboard/summary`
+  const res = await authFetch(url)
   if (!res.ok) {
     if (res.status === 401) {
       throw new Error('401_UNAUTHORIZED')

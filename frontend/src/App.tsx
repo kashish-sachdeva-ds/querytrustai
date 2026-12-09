@@ -34,16 +34,45 @@ import { ApiFailureToast } from './components/ApiFailureToast'
 import { NoiseOverlay } from './components/NoiseOverlay'
 import './ProductExperience.css'
 
-// Code-split all 8 primary workbench views
-const OverviewView = React.lazy(() => import('./components/OverviewView').then((m) => ({ default: m.OverviewView })))
-const DevicesView = React.lazy(() => import('./components/DevicesView').then((m) => ({ default: m.DevicesView })))
-const AskDataView = React.lazy(() => import('./components/AskDataView').then((m) => ({ default: m.AskDataView })))
-const DataSourcesView = React.lazy(() => import('./components/DataSourcesView').then((m) => ({ default: m.DataSourcesView })))
-const AdminView = React.lazy(() => import('./components/AdminView').then((m) => ({ default: m.AdminView })))
-const DataQualityView = React.lazy(() => import('./components/DataQualityView').then((m) => ({ default: m.DataQualityView })))
-const AnomalyMonitorView = React.lazy(() => import('./components/AnomalyMonitorView').then((m) => ({ default: m.AnomalyMonitorView })))
-const QueryHistoryView = React.lazy(() => import('./components/QueryHistoryView').then((m) => ({ default: m.QueryHistoryView })))
-const EvaluationLabView = React.lazy(() => import('./components/EvaluationLabView'))
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>
+): React.LazyExoticComponent<T> {
+  return React.lazy(async () => {
+    try {
+      const mod = await loader()
+      try {
+        sessionStorage.removeItem('qt_chunk_reload')
+      } catch {
+        /* ignore */
+      }
+      return mod
+    } catch (err) {
+      const alreadyReloaded =
+        typeof sessionStorage !== 'undefined' && sessionStorage.getItem('qt_chunk_reload') === '1'
+      if (!alreadyReloaded && typeof window !== 'undefined') {
+        try {
+          sessionStorage.setItem('qt_chunk_reload', '1')
+        } catch {
+          /* ignore */
+        }
+        window.location.reload()
+        return new Promise<{ default: T }>(() => {})
+      }
+      throw err
+    }
+  })
+}
+
+// Code-split all 8 primary workbench views (with stale-deploy auto-reload protection)
+const OverviewView = lazyWithRetry(() => import('./components/OverviewView').then((m) => ({ default: m.OverviewView })))
+const DevicesView = lazyWithRetry(() => import('./components/DevicesView').then((m) => ({ default: m.DevicesView })))
+const AskDataView = lazyWithRetry(() => import('./components/AskDataView').then((m) => ({ default: m.AskDataView })))
+const DataSourcesView = lazyWithRetry(() => import('./components/DataSourcesView').then((m) => ({ default: m.DataSourcesView })))
+const AdminView = lazyWithRetry(() => import('./components/AdminView').then((m) => ({ default: m.AdminView })))
+const DataQualityView = lazyWithRetry(() => import('./components/DataQualityView').then((m) => ({ default: m.DataQualityView })))
+const AnomalyMonitorView = lazyWithRetry(() => import('./components/AnomalyMonitorView').then((m) => ({ default: m.AnomalyMonitorView })))
+const QueryHistoryView = lazyWithRetry(() => import('./components/QueryHistoryView').then((m) => ({ default: m.QueryHistoryView })))
+const EvaluationLabView = lazyWithRetry(() => import('./components/EvaluationLabView'))
 
 const queryClient = new QueryClient({
   defaultOptions: {

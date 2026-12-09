@@ -7,13 +7,19 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   hasError: boolean
+  isChunkError: boolean
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  public state: ErrorBoundaryState = { hasError: false }
+  public state: ErrorBoundaryState = { hasError: false, isChunkError: false }
 
-  public static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true }
+  public static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    const msg = error?.message || ''
+    const isChunkError =
+      error?.name === 'ChunkLoadError' ||
+      msg.includes('Failed to fetch dynamically imported module') ||
+      msg.includes('Importing a module script failed')
+    return { hasError: true, isChunkError }
   }
 
   public componentDidCatch(_error: Error, _errorInfo: ErrorInfo): void {
@@ -21,7 +27,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   private retry = () => {
-    this.setState({ hasError: false })
+    if (this.state.isChunkError && typeof window !== 'undefined') {
+      window.location.reload()
+      return
+    }
+    this.setState({ hasError: false, isChunkError: false })
   }
 
   public render(): ReactNode {
@@ -32,9 +42,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <div className="app-recovery-icon" aria-hidden="true"><AlertTriangle size={24} /></div>
             <p className="app-recovery-kicker">Recoverable interface error</p>
             <h1>We could not render this workspace.</h1>
-            <p>None of your source data was changed. Try rendering the interface again.</p>
+            <p>
+              {this.state.isChunkError
+                ? 'A newer version of QueryTrust AI was just deployed. Reload to load the latest view.'
+                : 'None of your source data was changed. Try rendering the interface again.'}
+            </p>
             <button type="button" className="btn btn-primary" onClick={this.retry}>
-              <RefreshCw size={16} aria-hidden="true" /> Try again
+              <RefreshCw size={16} aria-hidden="true" /> {this.state.isChunkError ? 'Reload application' : 'Try again'}
             </button>
           </div>
         </main>

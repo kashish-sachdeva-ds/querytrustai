@@ -207,10 +207,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const isDemo = !user?.workspace_name || user.workspace_name === 'Default Workspace' || (user.email ? user.email.endsWith('@querytrust.local') : false)
   const fleetCoreTables = ['devices', 'sites', 'service_events']
+  const activeTablesList = Array.isArray(activeSource?.tables) ? activeSource.tables : []
   const hasExternalActiveSource =
     activeSource?.mode === 'connected' &&
-    activeSource.tables.length > 0 &&
-    !fleetCoreTables.every((tbl) => activeSource.tables.includes(tbl))
+    activeTablesList.length > 0 &&
+    !fleetCoreTables.every((tbl) => activeTablesList.includes(tbl))
   const isExternalMode = data?.mode === 'external' || hasExternalActiveSource
   const externalSummary = data?.external_summary ?? null
   const isUnconfigured =
@@ -362,7 +363,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   // Standardized fleet breakdown totaling exactly 5,000
   const normalizedFleetBreakdown = useMemo(() => {
-    if (!data) return []
+    if (!data || !Array.isArray(data.devices_by_status)) return []
     const map = new Map<string, number>()
     for (const item of data.devices_by_status) {
       const label = displayFleetStatus(item.name)
@@ -382,27 +383,27 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   // Rule 4: Total urgent warranties (calculated dynamically from buckets)
   const urgentWarrantyCount = useMemo(
     () =>
-      data?.warranties_by_bucket
-        .filter((bucket) => ['already expired', '0 - 30 days'].includes(bucket.name.toLowerCase()))
-        .reduce((total, bucket) => total + bucket.value, 0) ?? 0,
+      (Array.isArray(data?.warranties_by_bucket) ? data.warranties_by_bucket : [])
+        .filter((bucket) => ['already expired', '0 - 30 days'].includes((bucket.name || '').toLowerCase()))
+        .reduce((total, bucket) => total + bucket.value, 0),
     [data]
   )
 
   const endingSoonCount = useMemo(
     () =>
-      data?.warranties_by_bucket
-        .find((b) => b.name.toLowerCase() === '0 - 30 days')?.value ?? 0,
+      (Array.isArray(data?.warranties_by_bucket) ? data.warranties_by_bucket : [])
+        .find((b) => (b.name || '').toLowerCase() === '0 - 30 days')?.value ?? 0,
     [data]
   )
 
   const alreadyExpiredCount = useMemo(
     () =>
-      data?.warranties_by_bucket
-        .find((b) => b.name.toLowerCase() === 'already expired')?.value ?? 0,
+      (Array.isArray(data?.warranties_by_bucket) ? data.warranties_by_bucket : [])
+        .find((b) => (b.name || '').toLowerCase() === 'already expired')?.value ?? 0,
     [data]
   )
 
-  const topEquipmentType = data?.devices_by_type[0]
+  const topEquipmentType = Array.isArray(data?.devices_by_type) ? data.devices_by_type[0] : undefined
 
   const severityClass = (value: string) =>
     value.toLowerCase().includes('crit') || value.toLowerCase().includes('high')
@@ -418,14 +419,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const extColumnCount = externalSummary?.column_count ?? activeSource?.column_count ?? 0
   const extTotalRows = externalSummary?.total_rows ?? 0
   const extTables = useMemo(() => {
-    if (externalSummary?.tables && externalSummary.tables.length > 0) {
+    if (Array.isArray(externalSummary?.tables) && externalSummary.tables.length > 0) {
       return externalSummary.tables
     }
-    return (activeSource?.tables || []).map((tname) => ({
+    const tables = Array.isArray(activeSource?.tables) ? activeSource.tables : []
+    const details = Array.isArray(activeSource?.schema_details) ? activeSource.schema_details : []
+    return tables.map((tname) => ({
       table_name: tname,
       row_count: 0,
       column_count:
-        activeSource?.schema_details?.find((d) => d.table_name === tname)?.columns.length ?? 0,
+        details.find((d) => d?.table_name === tname)?.columns?.length ?? 0,
     }))
   }, [externalSummary, activeSource])
 
@@ -440,19 +443,35 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     if (second) {
       chips.push({ label: `Preview ${second}`, query: `Show top 20 records from ${second}` })
     }
-    const schemaDetails = activeSource?.schema_details || []
+    const schemaDetails = Array.isArray(activeSource?.schema_details) ? activeSource.schema_details : []
     let aggChip: { label: string; query: string } | null = null
     for (const tbl of schemaDetails) {
-      const numCol = tbl.columns.find((c) =>
-        ['integer', 'bigint', 'numeric', 'decimal', 'double', 'real', 'float'].some((t) =>
-          c.data_type.toLowerCase().includes(t)
-        ) && !c.name.endsWith('_id') && c.name !== 'id'
-      )
-      const catCol = tbl.columns.find((c) =>
-        ['character', 'varchar', 'text'].some((t) => c.data_type.toLowerCase().includes(t)) &&
-        !c.name.endsWith('_id') && !c.name.includes('name')
-      ) || tbl.columns.find((c) => ['character', 'varchar', 'text'].some((t) => c.data_type.toLowerCase().includes(t)))
-      if (numCol && catCol) {
+      const cols = Array.isArray(tbl?.columns) ? tbl.columns : []
+      const numCol = cols.find((c) => {
+        const dt = (c?.data_type || '').toLowerCase()
+        const cname = c?.name || ''
+        return (
+          ['integer', 'bigint', 'numeric', 'decimal', 'double', 'real', 'float'].some((t) => dt.includes(t)) &&
+          cname.length > 0 &&
+          !cname.endsWith('_id') &&
+          cname !== 'id'
+        )
+      })
+      const catCol =
+        cols.find((c) => {
+          const dt = (c?.data_type || '').toLowerCase()
+          const cname = c?.name || ''
+          return (
+            ['character', 'varchar', 'text'].some((t) => dt.includes(t)) &&
+            cname.length > 0 &&
+            !cname.endsWith('_id') &&
+            !cname.includes('name')
+          )
+        }) ||
+        cols.find((c) =>
+          ['character', 'varchar', 'text'].some((t) => (c?.data_type || '').toLowerCase().includes(t))
+        )
+      if (numCol?.name && catCol?.name && tbl?.table_name) {
         aggChip = {
           label: `Sum ${numCol.name} by ${catCol.name}`,
           query: `Sum ${numCol.name} in ${tbl.table_name} by ${catCol.name}`,

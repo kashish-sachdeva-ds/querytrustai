@@ -63,7 +63,7 @@ export const AttackDefenseMatrix: React.FC = () => {
   return (
     <section
       id="attack-matrix"
-      className="py-16 sm:py-22 text-left transition-colors"
+      className="py-16 sm:py-20 text-left transition-colors"
       style={{
         backgroundColor: 'var(--color-surface)',
         borderTop: '1px solid var(--color-border-subtle)',
@@ -75,7 +75,7 @@ export const AttackDefenseMatrix: React.FC = () => {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.3 }}
           transition={{ duration: 0.6, ease: EASE_EXPO }}
-          className="max-w-xl mb-8"
+          className="max-w-2xl mb-8"
         >
           <div
             className="text-xs font-medium uppercase tracking-wider mb-2"
@@ -100,10 +100,10 @@ export const AttackDefenseMatrix: React.FC = () => {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.2 }}
           transition={{ duration: 0.6, delay: 0.08, ease: EASE_EXPO }}
-          className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
         >
           {/* Vector List with gliding active indicator */}
-          <div className="lg:col-span-5 space-y-2">
+          <div className="lg:col-span-5 flex flex-col gap-2.5">
             {THREAT_VECTORS.map((threat) => {
               const selected = threat.id === activeThreat.id
               return (
@@ -135,7 +135,7 @@ export const AttackDefenseMatrix: React.FC = () => {
                       {threat.name}
                     </div>
                     <div
-                      className="text-[11px] mt-0.5 truncate"
+                      className="text-[11px] mt-1 truncate"
                       style={{ color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}
                     >
                       {threat.gateIntercepted}
@@ -157,7 +157,7 @@ export const AttackDefenseMatrix: React.FC = () => {
           {/* Detail Card with AnimatePresence Swap */}
           <div
             onPointerMove={handleSpotlightMove}
-            className="lg:col-span-7 landing-card landing-spotlight-card p-6 min-h-[210px]"
+            className="lg:col-span-7 landing-card landing-spotlight-card p-6 sm:p-7 h-full flex flex-col"
           >
             <AnimatePresence mode="wait">
               <motion.div
@@ -166,50 +166,82 @@ export const AttackDefenseMatrix: React.FC = () => {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -10 }}
                 transition={{ duration: 0.22, ease: EASE_EXPO }}
-                className="space-y-4"
+                className="flex-1 flex flex-col justify-between gap-6"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="text-lg font-semibold tracking-tight" style={{ color: 'var(--color-text-primary)' }}>
-                    {activeThreat.name}
-                  </h3>
-                  <motion.span
-                    initial={{ scale: 0.9, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ duration: 0.2, delay: 0.04 }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[11px] font-medium"
+                <div className="flex flex-col gap-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h3 className="text-lg sm:text-xl font-semibold tracking-tight" style={{ color: 'var(--color-text-primary)' }}>
+                      {activeThreat.name}
+                    </h3>
+                    <motion.span
+                      initial={{ scale: 0.9, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={{ duration: 0.2, delay: 0.04 }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[11px] font-medium"
+                      style={{
+                        backgroundColor: 'var(--color-status-error-bg)',
+                        color: 'var(--color-status-error-text)',
+                        fontFamily: 'var(--font-mono)',
+                      }}
+                    >
+                      <ShieldAlert size={12} />
+                      <span>Blocked</span>
+                    </motion.span>
+                  </div>
+
+                  <pre
+                    className="p-4 rounded-[8px] text-xs leading-relaxed whitespace-pre-wrap break-words overflow-x-auto"
                     style={{
-                      backgroundColor: 'var(--color-status-error-bg)',
-                      color: 'var(--color-status-error-text)',
                       fontFamily: 'var(--font-mono)',
+                      backgroundColor: 'var(--color-raised)',
+                      border: '1px solid var(--color-border-subtle)',
+                      color: 'var(--color-status-error-text)',
                     }}
                   >
-                    <ShieldAlert size={12} />
-                    <span>Blocked</span>
-                  </motion.span>
+                    <code>{activeThreat.sampleAttack}</code>
+                  </pre>
+
+                  <div className="flex flex-col gap-2">
+                    <div
+                      className="text-[11px] uppercase tracking-wider font-medium"
+                      style={{ color: 'var(--color-accent-link)', fontFamily: 'var(--font-mono)' }}
+                    >
+                      {activeThreat.gateIntercepted}
+                    </div>
+                    <p className="text-sm leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
+                      {activeThreat.mitigation}
+                    </p>
+                  </div>
                 </div>
 
-                <pre
-                  className="p-3.5 rounded-[8px] text-xs overflow-x-auto m-0"
-                  style={{
-                    fontFamily: 'var(--font-mono)',
-                    backgroundColor: 'var(--color-raised)',
-                    border: '1px solid var(--color-border-subtle)',
-                    color: 'var(--color-status-error-text)',
-                  }}
+                <div
+                  className="pt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs"
+                  style={{ borderTop: '1px solid var(--color-border-subtle)' }}
                 >
-                  <code>{activeThreat.sampleAttack}</code>
-                </pre>
-
-                <div className="space-y-1.5">
-                  <div
-                    className="text-[11px] uppercase tracking-wider font-medium"
-                    style={{ color: 'var(--color-accent-link)', fontFamily: 'var(--font-mono)' }}
-                  >
-                    {activeThreat.gateIntercepted}
+                  <div>
+                    <div className="text-[10.5px] uppercase tracking-wider mb-1" style={{ color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}>
+                      Parser Stage
+                    </div>
+                    <div className="font-medium" style={{ color: 'var(--color-text-primary)' }}>
+                      SQLGlot AST (PostgreSQL)
+                    </div>
                   </div>
-                  <p className="text-sm leading-relaxed m-0" style={{ color: 'var(--color-text-secondary)' }}>
-                    {activeThreat.mitigation}
-                  </p>
+                  <div>
+                    <div className="text-[10.5px] uppercase tracking-wider mb-1" style={{ color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}>
+                      Outcome
+                    </div>
+                    <div className="font-medium" style={{ color: 'var(--color-status-error-text)' }}>
+                      Rejected pre-execution
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10.5px] uppercase tracking-wider mb-1" style={{ color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}>
+                      DB Fallback Role
+                    </div>
+                    <div className="font-medium" style={{ color: 'var(--color-text-primary)', fontFamily: 'var(--font-mono)' }}>
+                      qt_ai_readonly
+                    </div>
+                  </div>
                 </div>
               </motion.div>
             </AnimatePresence>

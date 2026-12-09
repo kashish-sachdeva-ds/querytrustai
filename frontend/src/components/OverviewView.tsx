@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
+  Check,
   Database,
+  Lock,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react'
 import {
   type DashboardSummaryResponse,
@@ -483,13 +486,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       {/* ─── 1. TARGET FLEET / DATABASE OVERVIEW HEADER ─── */}
       <header className="fleet-header-block">
         <div className="fleet-meta-line">
-          {isExternalMode
+          {isUnconfigured
+            ? `${user?.workspace_name || 'Workspace'} · Isolated tenant · Snapshot ${lastUpdated || 'live'}`
+            : isExternalMode
             ? `${extSourceName}${extDatabaseName ? ` (${extDatabaseName})` : ''} · ${extHostName ? `${extHostName} · ` : ''}${extTableCount} tables · Snapshot ${lastUpdated || 'live'}`
-            : `${activeSource?.name ? `${activeSource.name} (${activeSource.table_count || 4} tables)` : user?.workspace_name || 'Default workspace'} · Snapshot ${lastUpdated || '10:53 AM'}`}
+            : `${activeSource?.name && activeSource.table_count > 0 ? `${activeSource.name} (${activeSource.table_count} tables)` : user?.workspace_name || 'Default workspace'} · Snapshot ${lastUpdated || '10:53 AM'}`}
         </div>
-        <h1 className="fleet-page-title">{isExternalMode ? 'Database overview' : 'Fleet overview'}</h1>
+        <h1 className="fleet-page-title">
+          {isUnconfigured ? 'Workspace setup' : isExternalMode ? 'Database overview' : 'Fleet overview'}
+        </h1>
         <p className="fleet-page-desc">
-          {isExternalMode
+          {isUnconfigured
+            ? 'Connect your PostgreSQL instance or preload the demo fleet to start querying safely.'
+            : isExternalMode
             ? `Ask plain-English questions across your connected PostgreSQL schema (${extTables.map((t) => t.table_name).join(', ') || 'introspected tables'}). Every query compiles safely and runs read-only.`
             : 'Ask questions about your equipment, sites and telemetry in plain English. Every query runs read-only.'}
         </p>
@@ -497,75 +506,113 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* ─── 2. ENTERPRISE ONBOARDING CARD (When Workspace Has No Data Connected) ─── */}
       {isUnconfigured && (
-        <div className="workspace-onboarding-card">
-          <div className="workspace-onboarding-badge-strip">
-            <span className="workspace-onboarding-badge">🏢 New Workspace</span>
-            <span className="workspace-onboarding-workspace-name">{user?.workspace_name || 'Organization'}</span>
-            <span className="workspace-onboarding-status-pill">&bull; Ready for Configuration</span>
-          </div>
-
-          <div className="workspace-onboarding-body">
-            <div className="workspace-onboarding-icon-box">
-              <Database size={28} className="workspace-onboarding-icon" />
-            </div>
-            <div className="workspace-onboarding-text">
-              <h2 className="workspace-onboarding-title">
-                Welcome to {user?.workspace_name || 'your workspace'}
-              </h2>
-              <p className="workspace-onboarding-subtitle">
-                Your workspace is provisioned with strict tenant isolation. No data is shared with default sandbox demo fixtures. Connect your organization&apos;s PostgreSQL database to start analyzing, or load sample educational telemetry to explore the platform.
-              </p>
-
-              <div className="workspace-onboarding-options-grid">
-                <div className="workspace-onboarding-option-card">
-                  <div className="workspace-onboarding-option-header">
-                    <span className="workspace-onboarding-option-tag">Recommended for Production</span>
-                    <h3>Connect Enterprise Database</h3>
-                  </div>
-                  <p className="workspace-onboarding-option-desc">
-                    Link your existing PostgreSQL instance via read-only SELECT credentials. QueryTrust compiles safe queries and validates execution with SQLGlot AST inspection.
-                  </p>
-                  {user?.role === 'admin' ? (
-                    <button
-                      type="button"
-                      className="workspace-onboarding-action-btn primary"
-                      onClick={() => onNavigate('data-sources')}
-                    >
-                      <span>Configure in Data Sources</span>
-                      <ArrowRight size={14} />
-                    </button>
-                  ) : (
-                    <div className="workspace-onboarding-role-notice">
-                      Requires Workspace Admin privileges. Ask your organization&apos;s admin to link a data source.
-                    </div>
-                  )}
-                </div>
-
-                <div className="workspace-onboarding-option-card">
-                  <div className="workspace-onboarding-option-header">
-                    <span className="workspace-onboarding-option-tag sample">Instant Sandbox</span>
-                    <h3>Load Sample Sandbox Data</h3>
-                  </div>
-                  <p className="workspace-onboarding-option-desc">
-                    Preload 5,000 synthetic devices, telemetry signals, and maintenance requests into your workspace to test natural-language queries, data hygiene, and anomaly detection.
-                  </p>
-                  <button
-                    type="button"
-                    className="workspace-onboarding-action-btn secondary"
-                    onClick={handleSeedSandbox}
-                    disabled={seeding}
-                  >
-                    <RefreshCw size={14} className={seeding ? 'spin-icon' : ''} />
-                    <span>{seeding ? 'Seeding Isolated Sandbox...' : 'Load Sample Data (1-Click)'}</span>
-                  </button>
-                </div>
+        <section className="workspace-onboarding-card" aria-label="Workspace Setup Options">
+          <div className="workspace-onboarding-top">
+            <div className="workspace-onboarding-identity">
+              <div className="workspace-onboarding-icon-box">
+                <Database size={20} />
+              </div>
+              <div>
+                <h2 className="workspace-onboarding-title">
+                  {user?.workspace_name || 'New Workspace'}
+                </h2>
+                <p className="workspace-onboarding-subtitle">
+                  Zero sample data is shared across tenants. Pick a starting data source below:
+                </p>
               </div>
             </div>
+            <span className="workspace-onboarding-status-pill">
+              <span className="status-dot-6px dot-success" />
+              <span>Ready for setup</span>
+            </span>
           </div>
-        </div>
+
+          <div className="workspace-onboarding-options-grid">
+            <article className="workspace-onboarding-option-card">
+              <div>
+                <div className="workspace-onboarding-option-header">
+                  <span className="workspace-onboarding-option-tag">External PostgreSQL</span>
+                  <h3>Connect Your Database</h3>
+                </div>
+                <ul className="workspace-onboarding-checklist">
+                  <li>
+                    <Check size={14} className="workspace-onboarding-check-icon" />
+                    <span>Read-only SELECT credentials only</span>
+                  </li>
+                  <li>
+                    <Check size={14} className="workspace-onboarding-check-icon" />
+                    <span>SQLGlot AST table &amp; function guardrails</span>
+                  </li>
+                  <li>
+                    <Check size={14} className="workspace-onboarding-check-icon" />
+                    <span>Credentials encrypted at rest</span>
+                  </li>
+                </ul>
+              </div>
+              {user?.role === 'admin' ? (
+                <button
+                  type="button"
+                  className="workspace-onboarding-action-btn primary"
+                  onClick={() => onNavigate('data-sources')}
+                >
+                  <span>Connect PostgreSQL</span>
+                  <ArrowRight size={14} />
+                </button>
+              ) : (
+                <div className="workspace-onboarding-role-notice">
+                  <Lock size={14} />
+                  <span>Workspace Admin role required in Sources &amp; Kernel</span>
+                </div>
+              )}
+            </article>
+
+            <article className="workspace-onboarding-option-card">
+              <div>
+                <div className="workspace-onboarding-option-header">
+                  <span className="workspace-onboarding-option-tag sample">
+                    <Sparkles size={11} />
+                    <span>Instant Sandbox</span>
+                  </span>
+                  <h3>Load Demo Fleet Data</h3>
+                </div>
+                <ul className="workspace-onboarding-checklist">
+                  <li>
+                    <Check size={14} className="workspace-onboarding-check-icon" />
+                    <span>5,000 synthetic devices &amp; 50 global sites</span>
+                  </li>
+                  <li>
+                    <Check size={14} className="workspace-onboarding-check-icon" />
+                    <span>Telemetry signals, data hygiene &amp; anomalies</span>
+                  </li>
+                  <li>
+                    <Check size={14} className="workspace-onboarding-check-icon" />
+                    <span>Switch to your own DB anytime</span>
+                  </li>
+                </ul>
+              </div>
+              {user?.role === 'admin' || user?.role === 'analyst' ? (
+                <button
+                  type="button"
+                  className="workspace-onboarding-action-btn secondary"
+                  onClick={handleSeedSandbox}
+                  disabled={seeding}
+                >
+                  <RefreshCw size={14} className={seeding ? 'spin-icon' : ''} />
+                  <span>{seeding ? 'Loading Sample Data...' : 'Load Sample Data (1-Click)'}</span>
+                </button>
+              ) : (
+                <div className="workspace-onboarding-role-notice">
+                  <Lock size={14} />
+                  <span>Requires Admin or Analyst role to initialize sandbox</span>
+                </div>
+              )}
+            </article>
+          </div>
+        </section>
       )}
 
-      {/* ─── 2. HERO ASK BOX (Target T1/T2) ─── */}
+      {/* ─── 2. HERO ASK BOX (Hidden while workspace has no database) ─── */}
+      {!isUnconfigured && (
       <section className="fleet-hero-ask-container" aria-label="Ask Governed Fleet Intelligence">
         <form onSubmit={submitQuestion} className="fleet-ask-form">
           <input
@@ -648,9 +695,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </>
         )}
       </section>
+      )}
 
       {/* ─── 3. 4 KPIS IN A SINGLE ROW SEPARATED BY HAIRLINES ─── */}
-      {isExternalMode ? (
+      {!isUnconfigured && (isExternalMode ? (
         <section className="fleet-kpis-strip" aria-label="Connected Database Key Indicators">
           <div className="fleet-kpi-col" onClick={() => onNavigate('data-sources')}>
             <div className="fleet-kpi-label">Connected tables</div>
@@ -736,12 +784,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <span className="status-dot-6px dot-error" />
                 <span>Open repairs</span>
               </div>
-              <div className="fleet-kpi-value"><AnimatedNumber value={data.open_service_events} /></div>
+              <div className="fleet-kpi-value">
+                <AnimatedNumber value={data.open_service_events} />
+              </div>
               <div className="fleet-kpi-sub">Across 1,295 hardware assets</div>
             </div>
           </section>
         )
-      )}
+      ))}
 
       {/* ─── CONNECTED EXTERNAL TABLES BREAKDOWN ─── */}
       {isExternalMode && (

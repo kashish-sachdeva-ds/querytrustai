@@ -11,6 +11,8 @@ import {
   Lock,
 } from 'lucide-react'
 
+import type { ActiveDataSourceResponse } from '../api/client'
+
 interface PrivilegeRow {
   table: string
   select: boolean
@@ -27,10 +29,27 @@ const PRIVILEGES_DATA: PrivilegeRow[] = [
   { table: 'public.telemetry_readings', select: true, insert: false, update: false, delete: false, truncate: false },
 ]
 
-export const DualRoleTopologyPanel: React.FC = () => {
+export const DualRoleTopologyPanel: React.FC<{ activeSource?: ActiveDataSourceResponse | null }> = ({
+  activeSource,
+}) => {
   const [isRunningCheck, setIsRunningCheck] = useState(false)
   const [lastVerified, setLastVerified] = useState<string | null>('Just now')
   const [copiedScript, setCopiedScript] = useState(false)
+
+  const isUnconfigured = activeSource?.mode === 'unconfigured'
+  const isConnectedExternal = activeSource?.mode === 'connected'
+  const privilegeRows: PrivilegeRow[] = isUnconfigured
+    ? []
+    : isConnectedExternal && activeSource.tables.length > 0
+      ? activeSource.tables.map((t) => ({
+          table: t.includes('.') ? t : `public.${t}`,
+          select: true,
+          insert: false,
+          update: false,
+          delete: false,
+          truncate: false,
+        }))
+      : PRIVILEGES_DATA
 
   const setupSqlScript = `-- QueryTrust AI Dual-Role Zero-Trust Provisioning Script
 -- 1. Create dedicated AI execution role
@@ -285,15 +304,33 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM qt_a
           }}
         >
           <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--ink-primary)' }}>
-            PostgreSQL Kernel Privilege Matrix (Live Introspection of qt_ai_readonly)
+            {isUnconfigured
+              ? 'PostgreSQL Kernel Privilege Matrix (Awaiting Workspace Data Source)'
+              : isConnectedExternal
+                ? `PostgreSQL Read-Only Privilege Boundary (${activeSource?.name || 'Connected Source'})`
+                : 'PostgreSQL Kernel Privilege Matrix (Live Introspection of qt_ai_readonly)'}
           </div>
-          {lastVerified && (
+          {lastVerified && !isUnconfigured && (
             <div style={{ fontSize: '10px', fontFamily: 'var(--font-mono)', color: 'var(--gov-safe-text)' }}>
               Verified: {lastVerified} &bull; 100% Kernel Lock Confirmed
             </div>
           )}
         </div>
 
+        {isUnconfigured ? (
+          <div
+            style={{
+              padding: '14px 16px',
+              borderRadius: '6px',
+              border: '1px dashed var(--border-subtle)',
+              backgroundColor: 'var(--bg-surface-2)',
+              fontSize: '12px',
+              color: 'var(--color-text-secondary)',
+            }}
+          >
+            No tables bound in this workspace yet. Connect PostgreSQL or load the Demo Sandbox to populate allowlisted tables under read-only kernel locks.
+          </div>
+        ) : (
         <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: '6px' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
             <thead>
@@ -322,7 +359,7 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM qt_a
               </tr>
             </thead>
             <tbody>
-              {PRIVILEGES_DATA.map((row) => (
+              {privilegeRows.map((row) => (
                 <tr
                   key={row.table}
                   style={{
@@ -441,6 +478,7 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM qt_a
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* Copyable Zero-Trust SQL Script Collapsible */}

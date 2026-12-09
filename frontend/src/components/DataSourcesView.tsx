@@ -22,6 +22,7 @@ import {
   createDataSource,
   activateDataSource,
   activateSandboxDataSource,
+  seedWorkspaceSandbox,
   syncDataSourceSchema,
   deleteDataSource,
 } from '../api/client'
@@ -323,7 +324,7 @@ export const DataSourcesView: React.FC = () => {
       )}
 
       {/* Dual-Role PostgreSQL Kernel Architecture & Privilege Introspection Showcase */}
-      <DualRoleTopologyPanel />
+      <DualRoleTopologyPanel activeSource={activeSource} />
 
       {/* Active Target Mode Switcher Banner */}
       <div
@@ -347,14 +348,31 @@ export const DataSourcesView: React.FC = () => {
                   width: 8,
                   height: 8,
                   borderRadius: '50%',
-                  background: activeSource?.mode === 'connected' ? 'var(--color-status-success-dot)' : 'var(--color-accent)',
+                  background:
+                    activeSource?.mode === 'connected'
+                      ? 'var(--color-status-success-dot)'
+                      : activeSource?.mode === 'unconfigured'
+                        ? 'var(--color-status-warning-dot)'
+                        : 'var(--color-accent)',
                 }}
               />
               <span style={{ fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--color-text-muted)' }}>
                 Active Analytics Target
               </span>
-              <span className={`badge ${activeSource?.mode === 'connected' ? 'badge-success' : 'badge-neutral'}`}>
-                {activeSource?.mode === 'connected' ? 'Live Enterprise Database' : 'Evaluator Sandbox'}
+              <span
+                className={`badge ${
+                  activeSource?.mode === 'connected'
+                    ? 'badge-success'
+                    : activeSource?.mode === 'unconfigured'
+                      ? 'badge-warning'
+                      : 'badge-neutral'
+                }`}
+              >
+                {activeSource?.mode === 'connected'
+                  ? 'Live Enterprise Database'
+                  : activeSource?.mode === 'unconfigured'
+                    ? 'Not Configured'
+                    : 'Evaluator Sandbox'}
               </span>
             </div>
             <h2 style={{ fontSize: '1.2rem', fontWeight: 600, margin: '2px 0 6px 0', color: 'var(--color-text-primary)' }}>
@@ -363,42 +381,78 @@ export const DataSourcesView: React.FC = () => {
             <p style={{ fontSize: '0.84rem', color: 'var(--color-text-secondary)', margin: 0 }}>
               {activeSource?.mode === 'connected'
                 ? `Host: ${activeSource.host} · Database: ${activeSource.database_name} · ${activeSource.table_count} tables detected`
-                : 'Synthetic network inventory, warranty lifecycles, and device telemetry seeded for evaluation.'}
+                : activeSource?.mode === 'unconfigured'
+                  ? `Workspace "${activeSource.workspace_name}" is isolated with no database connected yet.`
+                  : 'Synthetic network inventory, warranty lifecycles, and device telemetry seeded for evaluation.'}
             </p>
           </div>
 
-          {/* Quick toggle between Sandbox & Connected */}
-          {isAdmin && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {activeSource?.mode === 'connected' ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleActivateSandbox}
-                  disabled={actionLoading}
-                >
-                  <Radio size={13} style={{ marginRight: 4 }} />
-                  <span>Switch to Demo Sandbox</span>
-                </button>
-              ) : (
-                dataSources.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => handleActivateCustom(dataSources[0].id)}
-                    disabled={actionLoading}
-                  >
-                    <Zap size={13} style={{ marginRight: 4 }} />
-                    <span>Activate {dataSources[0].name}</span>
-                  </button>
-                )
-              )}
-            </div>
-          )}
+          {/* Quick toggle between Sandbox, Unconfigured Seed & Connected */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {activeSource?.mode === 'unconfigured' && isAnalystOrAdmin && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={async () => {
+                  setActionLoading(true)
+                  try {
+                    const seeded = await seedWorkspaceSandbox()
+                    setActiveSource(seeded)
+                    await loadData()
+                    window.dispatchEvent(new CustomEvent('querytrust:refresh-overview'))
+                    window.dispatchEvent(new CustomEvent('querytrust:refresh-data-source'))
+                    setNotification({
+                      type: 'success',
+                      message: 'Loaded the Synthetic Networking Sandbox for this workspace.',
+                    })
+                  } catch (err) {
+                    setNotification({
+                      type: 'error',
+                      message: err instanceof Error ? err.message : 'Failed to load sandbox.',
+                    })
+                  } finally {
+                    setActionLoading(false)
+                  }
+                }}
+                disabled={actionLoading}
+              >
+                <Zap size={13} style={{ marginRight: 4 }} />
+                <span>Load Demo Sandbox (1-Click)</span>
+              </button>
+            )}
+            {isAdmin && activeSource?.mode === 'connected' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleActivateSandbox}
+                disabled={actionLoading}
+              >
+                <Radio size={13} style={{ marginRight: 4 }} />
+                <span>Switch to Demo Sandbox</span>
+              </button>
+            )}
+            {isAdmin && activeSource?.mode !== 'connected' && dataSources.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => handleActivateCustom(dataSources[0].id)}
+                disabled={actionLoading}
+              >
+                <Zap size={13} style={{ marginRight: 4 }} />
+                <span>Activate {dataSources[0].name}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Detected tables tag cloud */}
-        {(() => {
+        {activeSource?.mode === 'unconfigured' ? (
+          <div style={{ marginTop: 8, paddingTop: 14, borderTop: '1px solid var(--color-border-subtle)' }}>
+            <div style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)' }}>
+              No tables are connected yet. {isAdmin ? 'Click "+ Connect Database" above or load the Demo Sandbox.' : 'Load the Demo Sandbox above or ask a Workspace Admin to connect PostgreSQL.'}
+            </div>
+          </div>
+        ) : (() => {
           const defaultSandboxTables = [
             { name: 'devices', rows: '5,000', cols: 18, desc: 'Hardware fleet & lifecycle' },
             { name: 'sites', rows: '50', cols: 8, desc: 'Facilities & regions' },
@@ -406,7 +460,15 @@ export const DataSourcesView: React.FC = () => {
             { name: 'telemetry_readings', rows: '25,000', cols: 9, desc: 'Sensor metrics stream' },
           ]
           const tableList = activeSource?.tables && activeSource.tables.length > 0
-            ? activeSource.tables.map((t) => ({ name: t, rows: 'Live', cols: '-', desc: 'Introspected remote table' }))
+            ? activeSource.tables.map((t) => {
+                const detail = activeSource.schema_details?.find((d) => d.table_name === t)
+                return {
+                  name: t,
+                  rows: detail?.row_count_estimate != null ? String(detail.row_count_estimate) : 'Live',
+                  cols: detail?.columns?.length ?? '-',
+                  desc: 'Introspected remote table',
+                }
+              })
             : defaultSandboxTables
           const count = activeSource?.table_count && activeSource.table_count > 0
             ? activeSource.table_count

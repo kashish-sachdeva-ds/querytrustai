@@ -28,7 +28,7 @@ import { ColdStartBanner } from './components/ColdStartBanner'
 import { ViewShimmerSkeleton } from './components/ViewShimmerSkeleton'
 import { CommandPalette, type CommandPaletteAction } from './components/CommandPalette'
 import { withLayoutTransition } from './motion'
-import { pushUrlParams, readUrlParam } from './urlState'
+import { pushUrlParams, readUrlParam, replaceUrlParams } from './urlState'
 import { NotFoundPage } from './components/NotFoundPage'
 import { ApiFailureToast } from './components/ApiFailureToast'
 import { NoiseOverlay } from './components/NoiseOverlay'
@@ -101,6 +101,14 @@ const getTabFromUrl = (): ActiveTab => {
   return value && tabs.includes(value as ActiveTab) ? (value as ActiveTab) : 'overview'
 }
 
+const getUnauthViewFromUrl = (): 'landing' | 'login' => {
+  const tab = readUrlParam('tab')
+  if (tab === 'login' || readUrlParam('join') || readUrlParam('workspace')) {
+    return 'login'
+  }
+  return 'landing'
+}
+
 const AppShell: React.FC = () => {
   const { isAuthenticated, isLoading, user, logout, enterDemoMode } = useAuth()
   const { theme, mode, toggleTheme, toggleMode } = useTheme()
@@ -108,11 +116,24 @@ const AppShell: React.FC = () => {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
   const [pendingAskQuestion, setPendingAskQuestion] = useState<string | null>(null)
   const joinParam = readUrlParam('join') || readUrlParam('workspace')
-  const [unauthView, setUnauthView] = useState<'landing' | 'login'>(() => {
-    const tab = readUrlParam('tab')
-    return tab === 'login' ? 'login' : 'landing'
-  })
+  const [unauthView, setUnauthView] = useState<'landing' | 'login'>(getUnauthViewFromUrl)
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false)
+
+  const navigateUnauthView = (target: 'landing' | 'login') => {
+    if (target === 'login') {
+      pushUrlParams({ tab: 'login' })
+    } else {
+      pushUrlParams({ tab: null, join: null, workspace: null })
+    }
+    setUnauthView(target)
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }
+
+  useEffect(() => {
+    if (isAuthenticated && readUrlParam('tab') === 'login') {
+      replaceUrlParams({ tab: null })
+    }
+  }, [isAuthenticated])
 
 
   const selectTab = (tab: ActiveTab, params?: Record<string, string | number>) => {
@@ -138,7 +159,11 @@ const AppShell: React.FC = () => {
   }
 
   useEffect(() => {
-    const syncTabFromBrowserHistory = () => withLayoutTransition(() => setActiveTab(getTabFromUrl()))
+    const syncTabFromBrowserHistory = () =>
+      withLayoutTransition(() => {
+        setActiveTab(getTabFromUrl())
+        setUnauthView(getUnauthViewFromUrl())
+      })
     window.addEventListener('popstate', syncTabFromBrowserHistory)
     return () => window.removeEventListener('popstate', syncTabFromBrowserHistory)
   }, [])
@@ -232,14 +257,14 @@ const AppShell: React.FC = () => {
         <>
           <NoiseOverlay />
           <ColdStartBanner />
-          <LoginPage onBackToLanding={() => setUnauthView('landing')} />
+          <LoginPage onBackToLanding={() => navigateUnauthView('landing')} />
         </>
       )
     }
     return (
       <>
         <NoiseOverlay />
-        <LandingPage onGoToLogin={() => setUnauthView('login')} />
+        <LandingPage onGoToLogin={() => navigateUnauthView('login')} />
       </>
     )
   }

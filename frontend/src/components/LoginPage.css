@@ -23,3 +23,156 @@
 .login-input-with-trailing {
   padding-right: 38px !important;
 }
+
+/* ─── Password Strength Meter (Tokenized, Zero Hex) ─── */
+.password-strength-container {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+  border: 1px solid var(--color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.strength-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.strength-caption {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.strength-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.strength-meter-track {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.strength-segment {
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--color-border-strong);
+  transition: background-color 180ms ease;
+}
+
+.strength-requirements-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 10px;
+}
+
+.req-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--color-text-muted);
+}
+
+.req-item.is-met {
+  color: var(--color-text-primary);
+}
+
+.req-icon-check {
+  color: var(--color-status-success-text);
+  flex-shrink: 0;
+}
+
+.req-icon-x {
+  color: var(--color-status-error-text);
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+/* ─── Global Auth Error Banner (Tokenized, Zero Hex) ─── */
+.global-error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-status-error-dot);
+  background: var(--color-status-error-bg);
+  text-align: left;
+}
+
+.global-error-banner.banner-severity-warning {
+  border-color: var(--color-status-warning-dot);
+  background: var(--color-status-warning-bg);
+}
+
+.banner-icon-wrap {
+  padding-top: 1px;
+  flex-shrink: 0;
+}
+
+.banner-icon-danger,
+.banner-icon-critical {
+  color: var(--color-status-error-text);
+}
+
+.banner-icon-warning {
+  color: var(--color-status-warning-text);
+}
+
+.banner-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.banner-title {
+  margin: 0 0 2px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.banner-message {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+.banner-retry-btn,
+.banner-dismiss-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 4px;
+}
+
+.banner-retry-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+}
+
+.banner-dismiss-btn:hover,
+.banner-retry-btn:hover {
+  color: var(--color-text-primary);
+}

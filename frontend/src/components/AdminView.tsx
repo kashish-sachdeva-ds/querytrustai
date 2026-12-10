@@ -33,7 +33,6 @@ import { useAuth } from '../context/AuthContext'
 import { ExplainButton } from './ExplainButton'
 import { PageHeader } from './PageHeader'
 import { HumanDate } from './HumanDate'
-import { WebhookSettingsCard } from './WebhookSettingsCard'
 import './AdminView.css'
 
 const DEFAULT_TEAM_MEMBERS: UserPublic[] = [
@@ -355,7 +354,7 @@ export const AdminView: React.FC = () => {
       <PageHeader
         title="People & access"
         description="Who can do what in QueryTrust AI. Permissions are enforced on every backend request."
-        helpText="Viewer accounts see a simplified view without SQL. Analysts inspect diagnostics. Admins manage accounts, webhooks, and activity history."
+        helpText="Viewer accounts see a simplified view without SQL. Analysts inspect diagnostics. Admins manage accounts, access requests, and activity history."
         actions={
           <button
             type="button"
@@ -440,7 +439,7 @@ export const AdminView: React.FC = () => {
                 marginBottom: '14px',
               }}
             >
-              Manages natural-language SQL governance, safety benchmarks, PostgreSQL sources, webhooks, user roles, and activity logs.
+              Manages natural-language SQL governance, safety benchmarks, PostgreSQL sources, user roles, and activity logs.
             </p>
           </div>
 
@@ -1183,10 +1182,7 @@ export const AdminView: React.FC = () => {
         )}
       </div>
 
-      {/* 3. Alert Webhooks & Dispatcher Card */}
-      <WebhookSettingsCard onNotify={setNotification} />
-
-      {/* 4. Activity History & Audit Logs Card */}
+      {/* 3. Activity History & Audit Logs Card */}
       <div className="content-card full-width-card" style={{ padding: 0, overflow: 'hidden' }}>
         <div className="card-header" style={{ padding: '1rem 1.4rem', borderBottom: '1px solid var(--qt-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <div className="card-header-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

@@ -713,7 +713,9 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
         id: offlineTurn.preview.query_run_id,
         role: 'assistant',
         content: offlineTurn.preview.interpreted_question,
-        previewData: offlineTurn.preview,
+        previewData: isViewer
+          ? { ...offlineTurn.preview, sql_preview: null }
+          : offlineTurn.preview,
         createdAt: offlineTurn.preview.created_at,
       }
       setMessages([...baseMessages, tempUserMsg, assistantMsg])
@@ -1828,6 +1830,7 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
                   provider={activePreview?.provider || 'SQLGlot PostgreSQL Parser'}
                   assumptions={activePreview?.assumptions || []}
                   isExecuting={isLoading || Boolean(executingId)}
+                  userRole={user?.role}
                 />
               </div>
             </aside>

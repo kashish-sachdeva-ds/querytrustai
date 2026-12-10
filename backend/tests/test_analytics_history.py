@@ -46,3 +46,24 @@ def test_admin_can_view_all_history(client, admin_headers, analyst_headers):
     assert admin_hist_resp.status_code == 200
     admin_data = admin_hist_resp.json()
     assert any(item["id"] == analyst_run_id for item in admin_data["items"])
+
+
+def test_viewer_sql_masked_on_preview_and_history(client, viewer_headers):
+    """Operations Viewers receive governed answers/status without raw SQL exposure."""
+    prev_resp = client.post(
+        "/api/v1/analytics/preview",
+        json={"question": "How many active devices are in each region?"},
+        headers=viewer_headers,
+    )
+    assert prev_resp.status_code == 200
+    prev_data = prev_resp.json()
+    assert prev_data["status"] == "previewed"
+    assert prev_data["can_execute"] is True
+    assert prev_data["sql_preview"] is None
+
+    hist_resp = client.get("/api/v1/analytics/history", headers=viewer_headers)
+    assert hist_resp.status_code == 200
+    hist_data = hist_resp.json()
+    matching = [item for item in hist_data["items"] if item["id"] == prev_data["query_run_id"]]
+    assert len(matching) == 1
+    assert matching[0]["generated_sql"] == ""

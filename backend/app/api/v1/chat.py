@@ -145,6 +145,15 @@ def get_session_messages(
         .all()
     )
 
+    if current_user.role == "viewer":
+        redacted: List[ChatMessageResponse] = []
+        for msg in messages:
+            dto = ChatMessageResponse.model_validate(msg)
+            if isinstance(dto.metadata_json, dict) and "sql_preview" in dto.metadata_json:
+                dto.metadata_json = {**dto.metadata_json, "sql_preview": None}
+            redacted.append(dto)
+        return redacted
+
     return messages
 
 

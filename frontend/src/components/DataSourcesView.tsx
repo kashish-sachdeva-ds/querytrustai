@@ -454,7 +454,12 @@ export const DataSourcesView: React.FC = () => {
         {activeSource?.mode === 'unconfigured' ? (
           <div style={{ marginTop: 8, paddingTop: 14, borderTop: '1px solid var(--color-border-subtle)' }}>
             <div style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)' }}>
-              No tables are connected yet. {isAdmin ? 'Click "+ Connect Database" above or load the Demo Sandbox.' : 'Load the Demo Sandbox above or ask a Workspace Admin to connect PostgreSQL.'}
+              No tables are connected yet.{' '}
+              {isAdmin
+                ? 'Click "+ Connect Database" above or load the Demo Sandbox.'
+                : isAnalystOrAdmin
+                  ? 'Load the Demo Sandbox above or ask a Workspace Admin to connect PostgreSQL.'
+                  : 'Ask a Workspace Admin or Analyst to connect PostgreSQL or load the Demo Sandbox.'}
             </div>
           </div>
         ) : (() => {

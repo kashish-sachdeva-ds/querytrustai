@@ -25,6 +25,7 @@ import { readUrlParam, replaceUrlParams } from '../urlState'
 import { ExplainButton } from './ExplainButton'
 import { PageHeader } from './PageHeader'
 import { HumanDate } from './HumanDate'
+import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
 import './QueryHistoryView.css'
 
@@ -33,6 +34,8 @@ interface QueryHistoryViewProps {
 }
 
 export const QueryHistoryView: React.FC<QueryHistoryViewProps> = ({ onAskQuestion }) => {
+  const { user } = useAuth()
+  const isViewer = user?.role === 'viewer'
   const { mode } = useTheme()
   const [data, setData] = useState<QueryHistoryResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -812,8 +815,26 @@ export const QueryHistoryView: React.FC<QueryHistoryViewProps> = ({ onAskQuestio
                   </div>
                 </div>
 
-                {/* Validated Candidate SQL Block */}
-                {selectedItem.generated_sql && (
+                {/* Validated Candidate SQL Block (Hidden for Operations Viewer) */}
+                {isViewer ? (
+                  <div>
+                    <div className="drawer-section-label">
+                      <span>Query Policy</span>
+                    </div>
+                    <div
+                      style={{
+                        background: 'var(--role-viewer-bg)',
+                        border: '1px solid var(--role-viewer-border)',
+                        borderRadius: 'var(--qt-radius-inner)',
+                        padding: '0.75rem 1rem',
+                        fontSize: '0.8rem',
+                        color: 'var(--role-viewer-text)',
+                      }}
+                    >
+                      Raw SQL is hidden by Operations Viewer policy — plain-English intent, safety checks, and row counts remain accessible.
+                    </div>
+                  </div>
+                ) : selectedItem.generated_sql && (
                   <div>
                     <div className="drawer-section-label">
                       <span>{mode === 'simple' ? 'Generated Query' : 'Validated Candidate SQL'}</span>

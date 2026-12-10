@@ -372,6 +372,8 @@ async def preview_natural_language_query(
         session.updated_at = datetime.now(timezone.utc)
         db.commit()
 
+    is_viewer = current_user.role == "viewer"
+
     return PreviewResponse(
         query_run_id=query_run.id,
         session_id=session.id if session else None,
@@ -379,7 +381,7 @@ async def preview_natural_language_query(
         intent_status=llm_resp.intent_status,
         interpreted_question=llm_resp.interpreted_question,
         clarification_question=llm_resp.clarification_question,
-        sql_preview=sanitized_sql,
+        sql_preview=None if is_viewer else sanitized_sql,
         validation=validation_detail,
         assumptions=llm_resp.assumptions,
         business_terms_used=llm_resp.business_terms_used,
@@ -683,6 +685,8 @@ def get_query_history(
         .all()
     )
 
+    is_viewer = current_user.role == "viewer"
+
     items = [
         QueryHistoryItem(
             id=r.id,
@@ -690,7 +694,7 @@ def get_query_history(
             user_id=r.user_id,
             question=r.question,
             interpreted_question=r.interpreted_question,
-            generated_sql=r.generated_sql,
+            generated_sql="" if is_viewer else r.generated_sql,
             status=r.status,
             row_count=r.row_count,
             execution_duration_ms=r.execution_duration_ms,

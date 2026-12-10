@@ -18,6 +18,7 @@ export interface AstInspectorPanelProps {
   provider?: string | null
   assumptions?: string[]
   isExecuting?: boolean
+  userRole?: string
 }
 
 export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
@@ -29,7 +30,9 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
   provider,
   assumptions = [],
   isExecuting = false,
+  userRole = 'analyst',
 }) => {
+  const isViewer = userRole.toLowerCase() === 'viewer'
   const [activeTab, setActiveTab] = useState<'gates' | 'ast-tree' | 'kernel-proof'>('gates')
   const [copiedSql, setCopiedSql] = useState(false)
   const [expandedGateId, setExpandedGateId] = useState<string | null>(null)
@@ -503,10 +506,25 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
         {activeTab === 'ast-tree' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div style={{ fontSize: '12.5px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>
-              SQLGlot splits the generated query into parts and verifies each piece before running. Click any step below to see what it checks.
+              {isViewer
+                ? 'Query structure and SQL fragments are hidden under Operations Viewer policy. Every query still passes all 6 read-only safety checks.'
+                : 'SQLGlot splits the generated query into parts and verifies each piece before running. Click any step below to see what it checks.'}
             </div>
 
-            {parsedNodes.length === 0 ? (
+            {isViewer ? (
+              <div
+                style={{
+                  padding: '16px',
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--role-viewer-bg)',
+                  border: '1px solid var(--role-viewer-border)',
+                  fontSize: '12.5px',
+                  color: 'var(--role-viewer-text)',
+                }}
+              >
+                Raw SQL structure hidden for Viewer accounts · Governed plain-English answers and safety check results remain visible.
+              </div>
+            ) : parsedNodes.length === 0 ? (
               <div
                 style={{
                   padding: '16px',
@@ -694,7 +712,7 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
         <span style={{ fontSize: '11.5px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>
           {queryRunId ? `Run ID: ${queryRunId.slice(0, 8)}` : 'Ready'}
         </span>
-        {sql && (
+        {sql && !isViewer && (
           <button
             type="button"
             onClick={copySql}

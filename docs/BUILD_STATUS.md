@@ -1,7 +1,18 @@
 # QueryTrust AI — Build Status
 
 **Last updated:** 2026-12-11  
-**Current milestone:** 70 — Gemini Model Default Refresh, 404/503 Fallback & Ambiguity Prompt Guidance  
+**Current milestone:** 71 — Honest Clarification & Unsupported States in AST Safety Drawer  
+**Overall status:** Stopped `AstInspectorPanel` and Query Studio toolbar from showing `"Safe to run (all 6 checks passed)"` / `"6/6 PASS"` when no SQL was generated (`clarification_needed` or `unsupported`), and added a clean reply hint when free-form LLM clarification returns no numbered options:
+1. ✅ **AST Drawer Honest Pending / No-SQL State (`frontend/src/components/AstInspectorPanel.tsx`, `frontend/src/components/AskDataView.tsx`):**
+   - Added `status` prop to `AstInspectorPanel` (preserving Viewer mode's masked `sql_preview` support) so `clarification_needed` displays **`CLARIFY`** + `"Waiting for clarification — No SQL generated yet"` with **`Pending`** status on SQL gates `01`–`05`, and `unsupported` displays **`NO SQL`** + `"Outside schema — No SQL generated"` with **`Not run`** on SQL gates `01`–`05`.
+   - Updated Query Studio toolbar pill to reflect `Safety checks (Pending)` / `Safety checks (No SQL)` alongside `Safety checks (Blocked)` and `Safety checks (6/6)`.
+   - Guarded empty clarification option chips in `AskDataView.tsx` so free-form LLM clarification questions display a clear reply prompt instead of a blank button list.
+2. ✅ **Verification:**
+   - `npm --prefix frontend run lint:hex`: `[PASS]` (`Component Hex Count: 0`, `Token Files Hex Count: 223`).
+   - `npm --prefix frontend run lint`: `Found 0 warnings and 0 errors` (`oxlint`, 87 files).
+   - `npm --prefix frontend run build`: `tsc -b && vite build` passed cleanly (`✓ built in 5.38s`, 2,470 modules).
+
+**Previous milestone:** 70 — Gemini Model Default Refresh, 404/503 Fallback & Ambiguity Prompt Guidance  
 **Overall status:** Updated Gemini provider defaults and fallback handling after `gemini-2.5-flash` / `gemini-2.0-flash` returned `404` and `gemini-flash-latest` returned `503` in production:
 1. ✅ **Gemini Default & Active Fallback Chain (`backend/app/config.py`, `backend/app/core/llm_provider.py`, `.env.example`):**
    - Updated default `GEMINI_MODEL` from retired `gemini-2.5-flash` to `gemini-flash-lite-latest`.

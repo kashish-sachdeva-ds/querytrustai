@@ -7,10 +7,13 @@ import {
   ChevronDown,
   ShieldCheck,
   ShieldAlert,
+  AlertTriangle,
+  Clock,
 } from 'lucide-react'
 
 export interface AstInspectorPanelProps {
   sql?: string | null
+  status?: string | null
   isValid?: boolean
   violations?: string[]
   executionLatencyMs?: number | null
@@ -23,6 +26,7 @@ export interface AstInspectorPanelProps {
 
 export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
   sql,
+  status = null,
   isValid = true,
   violations = [],
   executionLatencyMs = null,
@@ -33,6 +37,9 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
   userRole = 'analyst',
 }) => {
   const isViewer = userRole.toLowerCase() === 'viewer'
+  const isClarification = status === 'clarification_needed'
+  const isUnsupported = status === 'unsupported'
+  const isNoSqlTurn = isClarification || isUnsupported
   const [activeTab, setActiveTab] = useState<'gates' | 'ast-tree' | 'kernel-proof'>('gates')
   const [copiedSql, setCopiedSql] = useState(false)
   const [expandedGateId, setExpandedGateId] = useState<string | null>(null)
@@ -109,6 +116,29 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
   ]
 
   const passedCount = gates.filter((g) => g.passed).length
+
+  const badgeBg = isNoSqlTurn
+    ? 'var(--color-status-warning-bg)'
+    : isValid
+      ? 'var(--color-status-success-bg)'
+      : 'var(--color-status-error-bg)'
+  const badgeText = isNoSqlTurn
+    ? 'var(--color-status-warning-text)'
+    : isValid
+      ? 'var(--color-status-success-text)'
+      : 'var(--color-status-error-text)'
+  const badgeDot = isNoSqlTurn
+    ? 'var(--color-status-warning-dot)'
+    : isValid
+      ? 'var(--color-status-success-dot)'
+      : 'var(--color-status-error-dot)'
+  const badgeLabel = isClarification
+    ? 'CLARIFY'
+    : isUnsupported
+      ? 'NO SQL'
+      : isValid
+        ? `${passedCount}/6 PASS`
+        : 'BLOCKED'
 
   const copySql = () => {
     if (!sql) return
@@ -248,8 +278,8 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
             fontSize: '11px',
             fontWeight: 600,
             fontFamily: 'var(--font-mono)',
-            backgroundColor: isValid ? 'var(--color-status-success-bg)' : 'var(--color-status-error-bg)',
-            color: isValid ? 'var(--color-status-success-text)' : 'var(--color-status-error-text)',
+            backgroundColor: badgeBg,
+            color: badgeText,
             flexShrink: 0,
           }}
         >
@@ -258,10 +288,10 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
               width: '6px',
               height: '6px',
               borderRadius: '50%',
-              backgroundColor: isValid ? 'var(--color-status-success-dot)' : 'var(--color-status-error-dot)',
+              backgroundColor: badgeDot,
             }}
           />
-          {isValid ? `${passedCount}/6 PASS` : 'BLOCKED'}
+          {badgeLabel}
         </span>
       </div>
 
@@ -289,15 +319,16 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
               style={{
                 padding: '10px 12px',
                 borderRadius: '10px',
-                backgroundColor: isValid ? 'var(--color-status-success-bg)' : 'var(--color-status-error-bg)',
-                border: `1px solid color-mix(in srgb, ${isValid ? 'var(--color-status-success-dot)' : 'var(--color-status-error-dot)'
-                  } 28%, transparent)`,
+                backgroundColor: badgeBg,
+                border: `1px solid color-mix(in srgb, ${badgeDot} 28%, transparent)`,
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: '10px',
               }}
             >
-              {isValid ? (
+              {isNoSqlTurn ? (
+                <AlertTriangle size={18} style={{ color: 'var(--color-status-warning-dot)', flexShrink: 0, marginTop: '1px' }} />
+              ) : isValid ? (
                 <ShieldCheck size={18} style={{ color: 'var(--color-status-success-dot)', flexShrink: 0, marginTop: '1px' }} />
               ) : (
                 <ShieldAlert size={18} style={{ color: 'var(--color-status-error-dot)', flexShrink: 0, marginTop: '1px' }} />
@@ -307,14 +338,18 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
                   style={{
                     fontSize: '13.5px',
                     fontWeight: 600,
-                    color: isValid ? 'var(--color-status-success-text)' : 'var(--color-status-error-text)',
+                    color: badgeText,
                   }}
                 >
                   {isExecuting
                     ? 'Checking query safety...'
-                    : isValid
-                      ? 'Safe to run (all 6 checks passed)'
-                      : 'Blocked before touching the database'}
+                    : isClarification
+                      ? 'Waiting for clarification — No SQL generated yet'
+                      : isUnsupported
+                        ? 'Outside schema — No SQL generated'
+                        : isValid
+                          ? 'Safe to run (all 6 checks passed)'
+                          : 'Blocked before touching the database'}
                 </div>
                 <div
                   style={{
@@ -324,9 +359,13 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
                     lineHeight: 1.45,
                   }}
                 >
-                  {isValid
-                    ? 'SQLGlot verified this is a bounded, read-only SELECT query.'
-                    : 'A safety rule stopped this query during syntax inspection.'}
+                  {isClarification
+                    ? 'The AI paused because your question is ambiguous. Clarify your meaning before any SQL is generated or executed.'
+                    : isUnsupported
+                      ? 'This question falls outside the connected schema, so no SQL query was created or executed.'
+                      : isValid
+                        ? 'SQLGlot verified this is a bounded, read-only SELECT query.'
+                        : 'A safety rule stopped this query during syntax inspection.'}
                 </div>
                 {(provider || executionLatencyMs !== null) && (
                   <div
@@ -348,7 +387,7 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
             </div>
 
             {/* Violations Box if Blocked */}
-            {!isValid && violations.length > 0 && (
+            {!isValid && !isNoSqlTurn && violations.length > 0 && (
               <div
                 style={{
                   backgroundColor: 'var(--color-status-error-bg)',
@@ -415,6 +454,29 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
               {gates.map((g) => {
                 const isExpanded = expandedGateId === g.id
+                const isSqlCheckPending = isNoSqlTurn && g.id !== '06'
+                const gateCardBg = isSqlCheckPending
+                  ? 'var(--color-raised)'
+                  : g.passed
+                    ? 'var(--color-surface)'
+                    : 'var(--color-status-error-bg)'
+                const gateCardBorder = isSqlCheckPending
+                  ? 'var(--color-border-subtle)'
+                  : g.passed
+                    ? 'var(--color-border-subtle)'
+                    : 'var(--color-status-error-dot)'
+                const gateStatusLabel = isSqlCheckPending
+                  ? isClarification
+                    ? 'Pending'
+                    : 'Not run'
+                  : g.passed
+                    ? 'Pass'
+                    : 'Blocked'
+                const gateStatusColor = isSqlCheckPending
+                  ? 'var(--color-status-warning-text)'
+                  : g.passed
+                    ? 'var(--color-status-success-text)'
+                    : 'var(--color-status-error-text)'
                 return (
                   <button
                     key={g.id}
@@ -423,8 +485,8 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
                     style={{
                       textAlign: 'left',
                       width: '100%',
-                      backgroundColor: g.passed ? 'var(--color-surface)' : 'var(--color-status-error-bg)',
-                      border: `1px solid ${g.passed ? 'var(--color-border-subtle)' : 'var(--color-status-error-dot)'}`,
+                      backgroundColor: gateCardBg,
+                      border: `1px solid ${gateCardBorder}`,
                       borderRadius: '10px',
                       padding: '10px 12px',
                       cursor: 'pointer',
@@ -436,7 +498,9 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        {g.passed ? (
+                        {isSqlCheckPending ? (
+                          <Clock size={15} style={{ color: 'var(--color-status-warning-dot)', flexShrink: 0 }} />
+                        ) : g.passed ? (
                           <CheckCircle2 size={15} style={{ color: 'var(--color-status-success-dot)', flexShrink: 0 }} />
                         ) : (
                           <XCircle size={15} style={{ color: 'var(--color-status-error-dot)', flexShrink: 0 }} />
@@ -451,10 +515,10 @@ export const AstInspectorPanel: React.FC<AstInspectorPanelProps> = ({
                           style={{
                             fontSize: '11px',
                             fontWeight: 600,
-                            color: g.passed ? 'var(--color-status-success-text)' : 'var(--color-status-error-text)',
+                            color: gateStatusColor,
                           }}
                         >
-                          {g.passed ? 'Pass' : 'Blocked'}
+                          {gateStatusLabel}
                         </span>
                         <ChevronDown
                           size={14}

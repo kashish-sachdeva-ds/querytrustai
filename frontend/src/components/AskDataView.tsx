@@ -1017,9 +1017,13 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
           >
             <ShieldCheck size={14} />
             <span>
-              {activePreview && !activePreview.validation.passed
-                ? 'Safety checks (Blocked)'
-                : 'Safety checks (6/6)'}
+              {activePreview?.status === 'clarification_needed'
+                ? 'Safety checks (Pending)'
+                : activePreview?.status === 'unsupported'
+                  ? 'Safety checks (No SQL)'
+                  : activePreview && !activePreview.validation.passed
+                    ? 'Safety checks (Blocked)'
+                    : 'Safety checks (6/6)'}
             </span>
           </button>
         </div>
@@ -1034,21 +1038,29 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
               <AlertTriangle size={15} />
               <span>{parsed.question}</span>
             </div>
-            <p className="studio-clarification-desc">
-              {parsed.subtext || 'Please choose an operational filter to continue:'}
-            </p>
-            <div className="studio-clarification-chips">
-              {parsed.options.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => handleSendQuestion(opt.prompt)}
-                  className="studio-clarification-chip"
-                >
-                  <span>{opt.label}</span> &rarr;
-                </button>
-              ))}
-            </div>
+            {parsed.options.length > 0 ? (
+              <>
+                <p className="studio-clarification-desc">
+                  {parsed.subtext || 'Please choose an operational filter to continue:'}
+                </p>
+                <div className="studio-clarification-chips">
+                  {parsed.options.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSendQuestion(opt.prompt)}
+                      className="studio-clarification-chip"
+                    >
+                      <span>{opt.label}</span> &rarr;
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="studio-clarification-desc">
+                Reply below with the specific definition or filter you want before SQL is generated.
+              </p>
+            )}
           </div>
         )
       })()}
@@ -1823,6 +1835,7 @@ export const AskDataView: React.FC<AskDataViewProps> = ({ initialQuestion }) => 
               <div className="studio-drawer-body" style={{ padding: 0, overflow: 'hidden' }}>
                 <AstInspectorPanel
                   sql={activePreview?.sql_preview}
+                  status={activePreview?.status}
                   isValid={activePreview ? activePreview.validation.passed : true}
                   violations={activePreview?.validation.violations || []}
                   executionLatencyMs={activeResult?.execution_duration_ms ?? null}

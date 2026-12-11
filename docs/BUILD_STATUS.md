@@ -1,7 +1,20 @@
 # QueryTrust AI — Build Status
 
-**Last updated:** 2026-12-09  
-**Current milestone:** 69 — Workspace Isolation Polish, Role-Switch Auth, Guardrails Layout & Zero-Flash Loading  
+**Last updated:** 2026-12-11  
+**Current milestone:** 70 — Gemini Model Default Refresh, 404/503 Fallback & Ambiguity Prompt Guidance  
+**Overall status:** Updated Gemini provider defaults and fallback handling after `gemini-2.5-flash` / `gemini-2.0-flash` returned `404` and `gemini-flash-latest` returned `503` in production:
+1. ✅ **Gemini Default & Active Fallback Chain (`backend/app/config.py`, `backend/app/core/llm_provider.py`, `.env.example`):**
+   - Updated default `GEMINI_MODEL` from retired `gemini-2.5-flash` to `gemini-flash-lite-latest`.
+   - Updated `GeminiLLMProvider` fallback candidates to `[self.model, "gemini-flash-lite-latest", "gemini-3-flash-preview", "gemini-flash-latest"]`, added fallback progression on `404`, `429`, and `503` (with `0.35s` backoff before fallback on `429`/`503`), and added `_parse_structured_json` to strip optional markdown code fences and unwrap single-item JSON arrays cleanly.
+2. ✅ **Semantic Prompt Ambiguity Guidance (`backend/app/core/semantic_catalog.py`):**
+   - Expanded `get_catalog_prompt_context()` clarification guidance to mention subjective terms (`high-risk`, `unhealthy`, `bad`, `problematic`).
+3. ✅ **Tests & Verification (`backend/tests/test_llm_provider.py`):**
+   - Added mocked `test_gemini_provider_falls_back_on_404_and_503` verifying fallback from `503`/`404` to `gemini-3-flash-preview` and code-fenced JSON parsing.
+   - `python -m py_compile` passed on `config.py`, `llm_provider.py`, `semantic_catalog.py`, and `test_llm_provider.py`.
+   - `pytest tests/test_sql_validator.py -v`: `24 passed`.
+   - `pytest tests/test_llm_provider.py -v`: `13 passed, 1 failed` (`test_get_llm_provider_default` failed locally solely because local `.env` configures `LLM_PROVIDER=gemini` instead of `demo`).
+
+**Previous milestone:** 69 — Workspace Isolation Polish, Role-Switch Auth, Guardrails Layout & Zero-Flash Loading  
 **Overall status:** Eliminated synthetic fleet leakage across unconfigured/external workspaces, fixed role-switcher auth fallback, refined landing Guardrails & onboarding UX, and removed the 1-second initial demo-data flash across all workbench views:
 1. ✅ **Zero-Flash Shimmer Loading (`OverviewView.tsx`, `AskDataView.tsx`, `DataQualityView.tsx`, `AnomalyMonitorView.tsx`, `DevicesView.tsx`, `DataSourcesView.tsx`):**
    - Replaced pre-populated demo `useState` defaults (`5,000` fleet KPIs, 10-row sample preview table, `87.4%` Data Health, `375` anomalies) with `ViewShimmerSkeleton` until live workspace API requests resolve (preserving instant defaults strictly for `isOfflineDemo`).

@@ -159,7 +159,7 @@ def get_catalog_prompt_context() -> str:
     lines.append("- Never access pg_catalog, information_schema, or tables other than devices, sites, service_events, telemetry_readings.")
     lines.append("- Generate a single read-only PostgreSQL SELECT query with explicit JOIN ... ON conditions (no Cartesian cross-joins).")
     lines.append("- Preserve relevant filter/grouping constraints from conversation history on follow-up questions.")
-    lines.append("- For undefined concepts like 'high-risk' or 'unhealthy', ask a clarification.")
+    lines.append("- For undefined or subjective concepts like 'high-risk', 'unhealthy', 'bad', or 'problematic', ask a clarification instead of guessing SQL.")
     lines.append("- For unsupported concepts (revenue, churn, customer data), mark as unsupported.")
 
     return "\n".join(lines)

@@ -164,3 +164,56 @@ def test_demo_provider_custom_schema_rejects_out_of_domain_without_table_dump():
     generic = asyncio.run(provider.generate_sql_preview("What data is available?", schema_context=retail_schema))
     assert generic.intent_status == "ready"
     assert "invoices" in generic.sql.lower()
+
+
+def test_gemini_provider_falls_back_on_404_and_503(monkeypatch):
+    import httpx
+    from app.core.llm_provider import GeminiLLMProvider, get_llm_provider
+    from app.config import Settings
+
+    cfg = Settings(_env_file=None, LLM_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    selected = get_llm_provider(cfg)
+    assert isinstance(selected, GeminiLLMProvider)
+    assert selected.model == "gemini-flash-lite-latest"
+
+    called_urls = []
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, headers=None, json=None):
+            called_urls.append(url)
+            req = httpx.Request("POST", url)
+            if "gemini-flash-latest" in url:
+                return httpx.Response(503, request=req)
+            if "gemini-flash-lite-latest" in url:
+                return httpx.Response(404, request=req)
+            body = {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": '```json\n{"intent_status": "clarification_needed", "interpreted_question": "Device name is undefined.", "clarification_question": "Did you mean asset_tag or vendor?", "sql": null, "assumptions": [], "business_terms_used": ["devices"]}\n```'
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+            return httpx.Response(200, json=body, request=req)
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+
+    provider = GeminiLLMProvider(api_key="test-key", model="gemini-flash-latest")
+    res = asyncio.run(provider.generate_sql_preview("show all devices whose name is kashish"))
+    assert res.intent_status == "clarification_needed"
+    assert provider.model == "gemini-3-flash-preview"
+    assert len(called_urls) == 3

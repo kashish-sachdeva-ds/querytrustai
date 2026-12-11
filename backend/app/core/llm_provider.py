@@ -14,6 +14,7 @@ Enforces:
 - Clear labeling of provider mode (no simulated claims of live inference).
 """
 
+import asyncio
 import re
 import json
 import logging
@@ -1390,11 +1391,22 @@ def _format_history_block(history: Optional[List[Dict[str, str]]]) -> str:
     return "\n".join(lines) + "\n\n"
 
 
+def _parse_structured_json(raw_text: str) -> StructuredLLMResponse:
+    """Parse provider JSON text (stripping optional markdown fences) into StructuredLLMResponse."""
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
+    parsed = json.loads(cleaned)
+    if isinstance(parsed, list) and len(parsed) == 1 and isinstance(parsed[0], dict):
+        parsed = parsed[0]
+    return StructuredLLMResponse(**parsed)
+
+
 class GeminiLLMProvider(BaseLLMProvider):
     """Integration for Google Gemini models via REST with strict JSON structured outputs."""
 
     def __init__(self, api_key: str, model: Optional[str] = None):
-        selected_model = model or "gemini-2.5-flash"
+        selected_model = model or "gemini-flash-lite-latest"
         super().__init__(name="gemini", model=selected_model, is_demo=False)
         self.api_key = api_key
 
@@ -1449,7 +1461,14 @@ class GeminiLLMProvider(BaseLLMProvider):
         }
 
         candidate_models = list(
-            dict.fromkeys([self.model, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"])
+            dict.fromkeys(
+                [
+                    self.model,
+                    "gemini-flash-lite-latest",
+                    "gemini-3-flash-preview",
+                    "gemini-flash-latest",
+                ]
+            )
         )
         last_error: Optional[Exception] = None
 
@@ -1468,16 +1487,22 @@ class GeminiLLMProvider(BaseLLMProvider):
                     }
                     try:
                         resp = await client.post(endpoint, headers=headers, json=payload)
-                        if resp.status_code == 404:
+                        if resp.status_code in (404, 429, 503):
                             logger.warning(
-                                f"Gemini model '{candidate}' returned 404 (model retired/unavailable); trying fallback model..."
+                                f"Gemini model '{candidate}' returned {resp.status_code}; trying fallback model..."
                             )
+                            last_error = httpx.HTTPStatusError(
+                                f"HTTP {resp.status_code}",
+                                request=resp.request,
+                                response=resp,
+                            )
+                            if resp.status_code in (429, 503):
+                                await asyncio.sleep(0.35)
                             break
                         resp.raise_for_status()
                         data = resp.json()
                         raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
-                        parsed = json.loads(raw_text)
-                        validated = StructuredLLMResponse(**parsed)
+                        validated = _parse_structured_json(raw_text)
                         self.model = candidate
                         return validated
                     except (json.JSONDecodeError, ValidationError, KeyError, IndexError) as parse_err:
@@ -1491,8 +1516,6 @@ class GeminiLLMProvider(BaseLLMProvider):
                         break
                     except httpx.HTTPStatusError as e:
                         last_error = e
-                        if e.response.status_code == 404:
-                            break
                         break
                     except Exception as e:
                         last_error = e
@@ -1570,8 +1593,7 @@ class OpenAICompatibleLLMProvider(BaseLLMProvider):
                     resp.raise_for_status()
                     data = resp.json()
                     raw_text = data["choices"][0]["message"]["content"]
-                    parsed = json.loads(raw_text)
-                    return StructuredLLMResponse(**parsed)
+                    return _parse_structured_json(raw_text)
                 except (json.JSONDecodeError, ValidationError, KeyError, IndexError) as parse_err:
                     last_error = parse_err
                     if attempt == 0:
@@ -1605,7 +1627,7 @@ def get_llm_provider(settings: Optional[Settings] = None) -> BaseLLMProvider:
     provider_type = (cfg.LLM_PROVIDER or "demo").lower()
 
     if provider_type == "gemini" and cfg.GEMINI_API_KEY:
-        gemini_model = getattr(cfg, "GEMINI_MODEL", "gemini-2.5-flash")
+        gemini_model = getattr(cfg, "GEMINI_MODEL", "gemini-flash-lite-latest")
         return GeminiLLMProvider(api_key=cfg.GEMINI_API_KEY, model=gemini_model)
     elif provider_type == "openai_compatible" and cfg.OPENAI_API_KEY:
         return OpenAICompatibleLLMProvider(
